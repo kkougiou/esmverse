@@ -1,10 +1,10 @@
 ---
-title: "3. Case Study: Interoperability, Scaling, and Suite Benchmarks"
+title: "3. Case Study: Interoperability and Ecosystem Bridges"
 format: html
 ---
 
 ::: {.callout-note}
-## Virtual Crete Flora teaching dataset & open `disdat` benchmark
+## Virtual Crete Flora teaching dataset & open `disdat` dataset
 Sections 1 and 2 use the **virtual (simulated)** Crete Virtual Flora (`Creta_orophila` and 1 km environmental grids) draped over 250 m Crete topography (`EPSG:2100`), paired with empirical bird survey data from the Australian Wet Tropics supplied by the open CRAN package `disdat` (`GPL >= 3`; Elith et al., 2020).
 
 The maps use Blake Robert Mills’ `MetBrewer` palette `Hokusai1` (CC0), reversed with an extra teal stop (`#4A7D82`).
@@ -18,7 +18,7 @@ The organisations in charge of the Copernicus programme by law or by delegation 
 GPL-3 covers the package code. The Copernicus licence governs the elevation data and their derivatives. If you grant others the right to distribute the original or modified data or communicate them to the public, you must bind them to Article 6(a)–(d), including the applicable source and liability notices and the prohibition on implying official endorsement.
 :::
 
-Researchers rarely adopt a new R toolkit by discarding working code. Every package in **ESM-verse** is designed so individual functions plug directly into established R modelling and conservation pipelines (`ranger`, `randomForest`, `flexsdm`, `biomod2`, `ecospat`, `CAST`, `canaper`, `phyloregion`, `prioritizr`, and `tidyterra`) using standard `data.frame`, `matrix`, `terra::SpatRaster`, `sf`, and `ape::phylo` objects. This third cross-package guide demonstrates drop-in compilation and standalone diagnostic bridges on Crete and `disdat`, then summarises verified **equal-work** versus **task-output** suite benchmarks, including regimes where wrapper overhead or tree depth favours native upstream calls.
+Researchers rarely adopt a new R toolkit by discarding working code. Every package in **ESM-verse** is designed so individual functions plug directly into established R modelling and conservation pipelines (`ranger`, `randomForest`, `flexsdm`, `biomod2`, `ecospat`, `CAST`, `canaper`, `phyloregion`, `prioritizr`, and `tidyterra`) using standard `data.frame`, `matrix`, `terra::SpatRaster`, `sf`, and `ape::phylo` objects. This third cross-package guide demonstrates drop-in compilation and standalone diagnostic bridges on Crete and `disdat`.
 
 ## 1. Drop-in compilation of existing SDM models on Crete (`bivrfexact`)
 
@@ -388,236 +388,9 @@ biodiv_map_continuous(
 )$plot
 ```
 
-## 3. Suite-wide equal-work vs task-output benchmark summary
+## 3. Object-driven references
 
-The **ESM-verse v2.4.0 benchmark suite** ran on Windows x86-64 with C++17, OpenMP and GCC 14.3.0. The component benchmark pages summarise timings and peak memory use. Only `bivrfexact`, `fastesm` and `fastbiodiv` include example scripts in `inst/benchmarks/`. The underlying multi-package measurement files are separate and are not bundled with these packages. The suite and the dedicated `fastcons` and `fastnulls` scaling studies use two timing categories:
-
-- **Equal work** uses identical mathematical formulation, identical fitted trees or predictors, and matched permutation budgets evaluated under strict `1T` vs `1T` execution (for example `bivrfexact` vs `ranger` and `randomForest` on 100% identical fitted forests, `fastesm` native C++17 fitting vs `ranger`, `maxnet`, and Firth GLM references, `fastbiodiv::biodiv_canape()` vs `canaper` at identical Curveball trade budgets, or `fastbiodiv::biodiv_functional()` vs `fundiversity` 1.1.1 and `FD::fdisp`).
-- **Task output:** end-to-end workflows that reach the same ecological product through distinct algorithmic defaults or auxiliary outputs (for example `FD::dbFD()` computing minimum-spanning-tree `FEve` alongside `FDis`/`RaoQ`, or `phylospatial::ps_prioritize()` greedy addition versus reverse-greedy `CAZ` removal).
-
-The `phyloraster` timings are task comparisons with overlapping outputs. `geo.phylo` returns five metrics and uses a different PE definition. `rast.pd` returns PD alone. The native call returns seven metrics. For the 20-tree `canaper` comparison both loops use 20 × 999,000 trades (38.24x to 53.91x). Reusing a single set of 999,000 trades gives 609.10x to 627.28x under a different budget and dependence structure. Only the two loops were compared for observed PE and RPE on tree 1.
-
-The two `phylospatial` runs checking all four outputs (SR, WE, PD and PE) gave 5.95x including setup (B3a) and 2.21x on prebuilt inputs (B3b). The separate 25-replicate run at 2.64x checked PD only. Prediction times for `bivrfexact` exclude fitting and compilation. The circuit benchmark uses an internal pairwise Jacobi baseline.
-
-::: {.callout-note}
-## Wrapper costs and workloads where the comparator was faster
-Compiled C++17 engines do not accelerate every workload uniformly, and benchmark ratios depend strongly on peer implementation:
-
-1. **Wrapper-floor learners in `esm_project()` (`25,000` cells x `4` scenarios):** `esm_project()` carries a `~0.14 s` fixed R wrapper floor for thresholding, range-size change summaries, and metadata assembly. Low-overhead arithmetic and spline learners (`sre` at `0.13x`, `mars` at `0.74x` 1T / `1.00x` 8T) are dominated by that wrapper floor, whereas compute-bound learners (`rf`, `svm`, `gbm`, `gam`) scale cleanly with `18/18` and `9/9` exact-state parity (`<= 2.22e-15`).
-2. **Short multi-threaded loops (`n_train = 440` native fitting and 500-site `CAZ`):** Native C++17 `rf` (`0.79 s` 1T -> `0.82 s` 8T; `3.90x` vs `3.75x`) and `maxnet` LQP (`0.39 s` 1T -> `0.42 s` 8T; `8.27x` vs `7.72x`) run fastest on 1 thread at small sample sizes where OpenMP barrier overhead exceeds per-pair work (whereas `firth_glm` scales cleanly to `4.21x` at 8T), and 500-site `CAZ` runs faster on 1 thread (`19 ms`) than 8 threads (`49 ms`).
-3. **Large-`n_train` single-threaded `randomForest` (`n_train >= 1,000`):** when thousands of deep continuous splits exceed the `64 MiB` single-table IMOS cap, single-threaded `tiled_imos_lut` (`0.20x` to `0.85x` at 1T) does more cache work than native `randomForest` tree traversal (`1.06 s`), whereas 8-thread OpenMP (`1.20x` to `4.55x`) or `ranger` Fenwick 2D-BIT sweeps (`157.06x` at `n = 5,000`, `450.54 MB` vs `715.77 MB` Peak RSS) remain faster.
-4. **Pure-R vs compiled phylogenetic peers & GEOS-bound clipping:** `picante` executes pure-R loops, so the matched 57-shuffle `PD + MPD + MNTD` comparison (`480.29x` to `536.63x`) reflects C++ compilation against interpreted R; the compiled C++ package `PhyloMeasures` ([Tsirogiannis & Sandel, 2016](https://doi.org/10.1111/ecog.01814)) was archived on CRAN in 2022 and is not an active CRAN baseline. On raw-polygon protected-area coverage, wall time is GEOS-bound whenever geometry validity repair and union dominate (`7.21x` on the priority raster benchmark vs `1.07x` on full 446-polygon Greece 1-km raw vector union).
-:::
-
-```{r}
-#| echo: false
-#| results: asis
-suite_bench <- data.frame(
-  Package = c(
-    "`bivrfexact`", "`fastbiodiv`", "`fastbiodiv`", "`fastbiodiv`",
-    "`fastbiodiv`", "`bivrfexact`", "`bivrfexact`", "`fastbiodiv`",
-    "`bivrfexact`", "`fastbiodiv`", "`fastbiodiv`", "`fastcons`",
-    "`fastesm`", "`fastbiodiv`", "`fastbiodiv`", "`fastbiodiv`", "`fastbiodiv`",
-    "`fastesm`", "`fastesm`", "`fastbiodiv`", "`fastbiodiv`",
-    "`fastesm`", "`fastbiodiv`", "`fastbiodiv`", "`fastesm`",
-    "`fastesm`"
-  ),
-  Workload = c(
-    "Exact 2D IMOS RF (n = 240, 60k queries)",
-    "Phylo SES PD+MPD+MNTD (57 matched shuffles)",
-    "Binary CANAPE (999 draws, 999k matched trades)",
-    "Temporal beta TD + PD (Peloponnese window)",
-    "Binary CANAPE (19 draws, 19k matched trades)",
-    "Fenwick 2D-BIT RF (n = 5,000, 60k queries)",
-    "Equal-forest RF ESM Greece 1 km (15p x 500T x 3s)",
-    "Functional dispersion FDis (2,000 cells, 25 reps)",
-    "Equal-forest RF ESM (15p x 250T, 60k queries)",
-    "20-tree CANAPE equal-trades (8x8 to 16x16)",
-    "Functional dispersion FDis (2,000 cells, 25 reps)",
-    "Kirchhoff circuit IC(0) (1,024 cells, 60 nodes)",
-    "Compiled GBM ESM prediction (15p, 60k queries)",
-    "Rao quadratic entropy RaoQ (2,000 cells, 25 reps)",
-    "Getis-Ord Gi* (199 Queen perms, Peloponnese)",
-    "Task comparison, seven vs five metrics, different PE definitions",
-    "Task comparison, seven metrics vs PD only",
-    "Compiled GAM ESM prediction (15p, 60k queries)",
-    "Native C++17 MaxNet LQP fit (15p x 4 folds)",
-    "Spatial alpha SpatRaster (setup + compute)",
-    "Spatial alpha matrix (SR, WE, PD, PE)",
-    "Native C++17 RF ESM fit (15p x 4 folds)",
-    "Fragmentation class 1 (5 species rasters)",
-    "Spatial alpha compute-only (prebuilt -> raster)",
-    "Native C++17 Firth GLM fit (15p x 4 folds)",
-    "Compiled MaxNet ESM prediction (15p, 60k)"
-  ),
-  Comparator = c(
-    "`ranger` (1T)", "`picante` (3 calls, 1T)", "`canaper` (1T)",
-    "`divraster` (1T)", "`canaper` (1T)", "`ranger` (1T)",
-    "`randomForest` (1T)", "`FD::fdisp` (1T)", "`randomForest` (1T)",
-    "`canaper` (1T)", "`fundiversity` 1.1.1", "Internal pairwise Jacobi baseline (1T)",
-    "`gbm` (1T)", "`fundiversity` 1.1.1", "`sfdep` (1T)",
-    "`phyloraster::geo.phylo`", "`phyloraster::rast.pd`", "`mgcv` (1T)", "`maxnet` ref (1T)",
-    "`phylospatial` (1T)", "`phyloregion` (1T)", "`ranger` ref (1T)",
-    "`landscapemetrics` (1T)", "`phylospatial` (1T)", "Firth GLM ref (1T)",
-    "`maxnet` (1T)"
-  ),
-  `1T Speedup` = c(
-    "551.81x", "536.63x", "265.43x", "205.59x",
-    "176.76x", "157.06x", "124.63x", "70.29x",
-    "62.42x", "38.24x to 53.91x", "27.84x", "27.0x",
-    "19.36x", "17.73x", "15.25x", "11.72x", "4.04x",
-    "10.28x", "7.94x", "5.95x", "5.29x",
-    "3.94x", "3.58x", "2.64x", "1.99x",
-    "1.92x"
-  ),
-  `Peak RSS (native / comparator)` = c(
-    "444.04 / 663.23 MB", "234.07 / 389.13 MB", "-",
-    "279.64 / 819.78 MB", "242.01 / 722.06 MB", "450.54 / 715.77 MB",
-    "-", "226.36 / 368.44 MB", "541.12 / 457.86 MB",
-    "-", "226.31 / 397.64 MB", "-",
-    "464.12 / 444.27 MB", "226.56 / 394.63 MB", "233.47 / 323.23 MB",
-    "-", "-", "463.73 / 468.96 MB", "451.96 / 559.82 MB",
-    "-", "233.78 / 509.33 MB", "536.21 / 557.64 MB",
-    "348.34 / 330.29 MB", "1,655.26 / 2,368.22 MB", "420.69 / 445.37 MB",
-    "463.64 / 516.31 MB"
-  ),
-  `Output checked and maximum absolute difference unless noted` = c(
-    "Prediction 6.66e-16", "Observed PD/MPD/MNTD 2.27e-13",
-    "Observed PE/RPE 2.22e-15", "Btotal_TD only 0.00e+00",
-    "Observed PE/RPE 2.22e-15", "Prediction 9.99e-16",
-    "Ensemble prediction 1.11e-16", "FDis 1.78e-15",
-    "Ensemble prediction 1.11e-16", "Tree-1 obs PE/RPE, loops only <= 3.33e-15",
-    "FDis 8.88e-16", "Circuit relative error <= 1.46e-13",
-    "Prediction 4.44e-16", "RaoQ 1.11e-15", "Observed Gi* z 1.10e-12",
-    "SR 0, WE 2.06e-03, PD 6.82e-13, PE 2.09 (definitions differ)",
-    "PD only 6.82e-13", "Prediction 7.22e-16", "OOF ensemble 3.33e-16",
-    "B3a SR/WE/PD/PE (4/4) 2.78e-16", "Rescaled PD/PE 9.09e-13",
-    "OOF ensemble 0.00e+00", "diff NP = 0", "PD check only 2.78e-16",
-    "OOF ensemble 0.00e+00", "Prediction 7.77e-16"
-  ),
-  check.names = FALSE
-)
-stopifnot(nrow(suite_bench) == 26L)
-cat(paste(knitr::kable(
-  suite_bench, format = "pipe", row.names = FALSE,
-  caption = "Single-thread timings, peak process memory and the outputs checked. Dashes indicate unreported memory. The Greece forest took 0.055 s to compile."
-), collapse = "\n"), "\n")
-```
-
-```{r}
-#| label: cs3-plot-benchmarks
-#| dev: svglite
-#| code-fold: true
-#| code-summary: "Show suite benchmark dot-track chart code"
-#| fig.width: 8.8
-#| fig.height: 5.8
-#| fig.cap: "Single-thread speedups for selected workloads in the table. The circuit comparison uses the internal pairwise Jacobi baseline. The 20-tree point uses equal trades at 16 × 16. The dashed line marks parity on the logarithmic axis."
-#| fig-alt: "White-canvas horizontal dot-track chart on alternating warm-parchment bands showing selected 1-thread speedups from 3.94x to 551.81x across 14 benchmarks in bivrfexact, fastesm, fastbiodiv, and fastcons."
-bdf <- data.frame(
-  lbl = c(
-    "bivrfexact: Exact IMOS RF (n = 240, vs ranger)",
-    "fastbiodiv: Phylo SES 57 shuffles (vs picante)",
-    "fastbiodiv: Binary CANAPE 999 draws (vs canaper)",
-    "fastbiodiv: Temporal beta TD+PD (vs divraster)",
-    "bivrfexact: Fenwick 2D-BIT RF (n = 5k, vs ranger)",
-    "bivrfexact: Equal-forest Greece 1 km (vs RF)",
-    "fastbiodiv: Functional FDis (vs FD::fdisp)",
-    "fastbiodiv: 20-tree CANAPE 16x16 (vs canaper)",
-    "fastbiodiv: Functional FDis (vs fundiversity 1.1.1)",
-    "fastcons: Circuit IC(0) (internal Jacobi)",
-    "fastesm: Compiled GBM prediction (vs gbm)",
-    "fastbiodiv: Getis-Ord Gi* 199 perms (vs sfdep)",
-    "fastesm: Native MaxNet LQP fit (vs maxnet)",
-    "fastesm: Native C++17 RF fit (vs ranger)"
-  ),
-  pkg = c(
-    "bivrfexact", "fastbiodiv", "fastbiodiv", "fastbiodiv",
-    "bivrfexact", "bivrfexact", "fastbiodiv", "fastbiodiv",
-    "fastbiodiv", "fastcons", "fastesm", "fastbiodiv",
-    "fastesm", "fastesm"
-  ),
-  s1 = c(
-    551.81, 536.63, 265.43, 205.59,
-    157.06, 124.63, 70.29, 53.91,
-    27.84, 27.00, 19.36, 15.25,
-    7.94, 3.94
-  ),
-  val_lbl = c(
-    "551.81x", "536.63x", "265.43x", "205.59x",
-    "157.06x", "124.63x", "70.29x", "53.91x",
-    "27.84x", "27.0x", "19.36x", "15.25x",
-    "7.94x", "3.94x"
-  ),
-  stringsAsFactors = FALSE
-)
-bdf$y <- rev(seq_len(nrow(bdf)))
-bdf$pkg <- factor(
-  bdf$pkg,
-  levels = c("bivrfexact", "fastesm", "fastbiodiv", "fastcons")
-)
-bands <- bdf[bdf$y %% 2L == 0L, ]
-
-ggplot() +
-  geom_rect(
-    data = bands,
-    aes(xmin = 1, xmax = 2200, ymin = y - 0.46, ymax = y + 0.46),
-    fill = "#F6F5F0", colour = NA
-  ) +
-  geom_vline(xintercept = 1, linetype = "dashed", colour = "#5C6F6B") +
-  geom_point(
-    data = bdf, aes(x = s1, y = y, fill = pkg),
-    shape = 21, colour = "#12201E", size = 3.5, stroke = 0.7
-  ) +
-  geom_text(
-    data = bdf, aes(x = s1 * 1.18, y = y, label = val_lbl),
-    hjust = 0, vjust = 0.5, family = "Palatino Linotype",
-    fontface = "bold", size = 3.25, colour = "#12201E"
-  ) +
-  scale_x_log10(
-    breaks = c(1, 3, 10, 30, 100, 300, 600),
-    labels = c("1x", "3x", "10x", "30x", "100x", "300x", "600x"),
-    expand = c(0, 0)
-  ) +
-  scale_y_continuous(
-    breaks = bdf$y, labels = bdf$lbl, expand = expansion(add = 0.58)
-  ) +
-  scale_fill_manual(
-    values = c(
-      "bivrfexact" = "#1D5B53",
-      "fastesm"    = "#2B5C8F",
-      "fastbiodiv" = "#B5651D",
-      "fastcons"   = "#6E4B7A"
-    ),
-    name = NULL
-  ) +
-  coord_cartesian(xlim = c(1, 2200)) +
-  labs(
-    x = "Single-thread speedup relative to the stated comparator (log10 scale)",
-    y = NULL
-  ) +
-  theme_minimal(base_family = "Palatino Linotype", base_size = 11.6) +
-  theme(
-    plot.background = element_rect(fill = "#FFFFFF", colour = NA),
-    panel.background = element_rect(fill = "#FFFFFF", colour = NA),
-    panel.grid.major.y = element_blank(),
-    panel.grid.minor = element_blank(),
-    panel.grid.major.x = element_line(colour = "#E3E8E6", linewidth = 0.35),
-    panel.border = element_rect(
-      fill = NA, colour = "#2B3A42", linewidth = 0.45
-    ),
-    axis.text.y = element_text(colour = "#12201E", size = 9.8),
-    axis.text.x = element_text(colour = "#12201E", size = 9.8),
-    axis.title.x = element_text(
-      colour = "#12201E", face = "bold", size = 10.3,
-      margin = ggplot2::margin(t = 7)
-    ),
-    legend.position = "bottom",
-    legend.text = element_text(colour = "#12201E", size = 10.0),
-    plot.margin = ggplot2::margin(8, 16, 8, 8)
-  )
-```
-
-Finally, passing the compiled `bivrfexact` bundle, Shapley explanation, `AOA` novelty object, and Partial ROC result into **`esmverse_cite()`** emits the exact primary references for these interoperability bridges:
+Passing the compiled `bivrfexact` bundle, Shapley explanation, `AOA` novelty object, and Partial ROC result into **`esmverse_cite()`** emits the exact primary references for these interoperability bridges:
 
 ```{r}
 cs3_refs <- esmverse_cite(

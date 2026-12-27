@@ -2,6 +2,7 @@ cff-version: 1.2.0
 message: "If you use this software in your research, please cite it as below."
 title: "esmverse: Attach and Inspect the ESM-Verse Ecological Modelling Suite"
 version: 2.4.0
+doi: 10.5281/zenodo.25688062
 license: GPL-3.0-only
 repository-code: "https://github.com/kkougiou/esmverse"
 url: "https://kkougiou.github.io/esmverse"
@@ -18,5 +19,4 @@ keywords:
   - Topographic Relief
   - Meta-package
   - R package
-
 date-released: 2026-12-27

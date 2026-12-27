@@ -22,7 +22,7 @@ navbar:
           href: articles/01-case-study-rare-species-to-odmap.html
         - text: "2. Crete flora to CANAPE, refugia, and 30x30"
           href: articles/02-case-study-flora-canape-to-30x30.html
-        - text: "3. Interoperability, scaling, and benchmarks"
+        - text: "3. Interoperability and ecosystem bridges"
           href: articles/03-scaling-interop-and-benchmarks.html
 
 articles:
@@ -68,7 +68,9 @@ home:
   links:
     - text: R-universe
       href: https://kkougiou.r-universe.dev
-    - text: GitHub releases and Zenodo archive links
+    - text: "Zenodo archive (DOI: 10.5281/zenodo.25688062)"
+      href: https://doi.org/10.5281/zenodo.25688062
+    - text: GitHub releases
       href: https://github.com/kkougiou/esmverse/releases
-    - text: Suite benchmarks and interoperability
+    - text: Interoperability and ecosystem bridges
       href: articles/03-scaling-interop-and-benchmarks.html

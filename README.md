@@ -1,5 +1,7 @@
 # esmverse <img src="man/figures/logo.png" align="right" height="138" alt="esmverse hex logo" />
 
+[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.25688062.svg)](https://doi.org/10.5281/zenodo.25688062)
+
 **Website:** [kkougiou.github.io/esmverse](https://kkougiou.github.io/esmverse/) · [Get started](https://kkougiou.github.io/esmverse/articles/esmverse.html) · [Reference](https://kkougiou.github.io/esmverse/reference/index.html) · [Case Studies](https://kkougiou.github.io/esmverse/articles/01-case-study-rare-species-to-odmap.html)
 
 `esmverse` is the umbrella loader, environment diagnostics helper (`esmverse_sitrep()`), object-driven citation generator (`esmverse_cite()`), and Crete Virtual Flora tutorial dataset (`crete_load_env()`) for the seven-package **ESM-verse** ecological modelling suite. Attaching `library(esmverse)` loads all six compiled C++17 / OpenMP component packages in dependency order over shared `terra`, `sf`, `ape`, and 64-bit `esm_cube` structures.
@@ -133,18 +135,18 @@ head(refs$text, 4L)
 
 *Crete baseline species-richness plate produced above (`biodiv_verify_map(mp_sr)$pass == TRUE`; simulated flora over 250 m topography derived from Copernicus WorldDEM™-90).*
 
-## Ecosystem & Benchmarks
+## Ecosystem & Interoperability
 
 The ESM-verse builds gratefully upon the broader R and Julia spatial-ecology community (`terra`, `sf`, `ape`, `Rcpp`, `ranger`, `randomForest`, `ecospat`, `biomod2`, `flexsdm`, `CAST`, `blockCV`, `canaper`, `phyloregion`, `phylospatial`, `nullcat`, `divraster`, `picante`, `FD`, `fundiversity`, `sfdep`, `VoCC`, `Circuitscape.jl`, `Omniscape.jl`, `prioritizr`, and `tidyterra`) and is designed to interoperate with those packages without replacing them.
 
-Full suite-wide scaling, interoperability demonstrations, and reproducible cross-package benchmarks are documented in [Case Study 3: Interoperability, scaling, and benchmarks](https://kkougiou.github.io/esmverse/articles/03-scaling-interop-and-benchmarks.html). Call `esmverse_cite()` on any recognised result object (or with no arguments for the full reference library) to emit verified BibTeX and plain-text citations.
+Cross-package interoperability demonstrations and external ecosystem bridges are documented in [Case Study 3: Interoperability and ecosystem bridges](https://kkougiou.github.io/esmverse/articles/03-scaling-interop-and-benchmarks.html). Call `esmverse_cite()` on any recognised result object (or with no arguments for the full reference library) to emit verified BibTeX and plain-text citations.
 
 ## Documentation
 
 - [Package website](https://kkougiou.github.io/esmverse/) · [Get started with esmverse](https://kkougiou.github.io/esmverse/articles/esmverse.html)
 - [1. Rare species to spatial nulls and ODMAP v1.0](https://kkougiou.github.io/esmverse/articles/01-case-study-rare-species-to-odmap.html)
 - [2. Crete flora to CANAPE, refugia, and 30x30](https://kkougiou.github.io/esmverse/articles/02-case-study-flora-canape-to-30x30.html)
-- [3. Interoperability, scaling, and benchmarks](https://kkougiou.github.io/esmverse/articles/03-scaling-interop-and-benchmarks.html)
+- [3. Interoperability and ecosystem bridges](https://kkougiou.github.io/esmverse/articles/03-scaling-interop-and-benchmarks.html)
 - [Function & Dataset Reference](https://kkougiou.github.io/esmverse/reference/index.html) · [Changelog](https://kkougiou.github.io/esmverse/news/index.html)
 
 ## Data Attribution & Licence

@@ -268,18 +268,24 @@
   ver_str <- if (length(versions)) paste(versions, collapse = ", ") else
     if (is.na(ver)) "unavailable" else ver
   version_label <- if (length(versions) > 1L) "versions" else "version"
+  doi_val <- .esmverse_str1(manual$doi)
+  doi_bib <- if (nzchar(doi_val)) sprintf("  doi    = {%s},", doi_val) else NULL
   bib <- paste(
-    sprintf("@manual{%s,", key),
-    "  author = {Kougioumoutzis, Konstantinos},",
-    sprintf("  title  = {{%s}},", ttl),
-    sprintf("  year   = {%s},", yr),
-    sprintf("  note   = {R package %s %s},", version_label, ver_str),
-    sprintf("  url    = {https://github.com/kkougiou/%s}", pkg),
-    "}",
-    sep = "\n"
+    c(
+      sprintf("@manual{%s,", key),
+      "  author = {Kougioumoutzis, Konstantinos},",
+      sprintf("  title  = {{%s}},", ttl),
+      sprintf("  year   = {%s},", yr),
+      sprintf("  note   = {R package %s %s},", version_label, ver_str),
+      doi_bib,
+      sprintf("  url    = {https://github.com/kkougiou/%s}", pkg),
+      "}"
+    ),
+    collapse = "\n"
   )
-  txt <- sprintf("Kougioumoutzis, K. (%s). %s. R package %s %s. https://github.com/kkougiou/%s",
-                 yr, ttl, version_label, ver_str, pkg)
+  doi_txt <- if (nzchar(doi_val)) paste0(" https://doi.org/", doi_val) else ""
+  txt <- sprintf("Kougioumoutzis, K. (%s). %s. R package %s %s. https://github.com/kkougiou/%s%s",
+                 yr, ttl, version_label, ver_str, pkg, doi_txt)
   list(key = key, bibtex = bib, text = txt)
 }
 

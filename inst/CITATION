@@ -6,6 +6,7 @@ bibentry(
                    comment = c(ORCID = "0000-0002-6938-3025")),
   year    = "2026",
   note    = paste("R package version", meta$Version),
+  doi     = "10.5281/zenodo.25688062",
   url     = "https://github.com/kkougiou/esmverse",
   footer  = paste(
     "Please cite the ESM-verse packages and methods used in your analysis.",

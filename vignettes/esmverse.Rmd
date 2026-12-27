@@ -314,13 +314,13 @@ knitr::kable(
     `Analytical goal` = c(
       "Single rare species: cleaning, M, 13 PA methods, CV, ESMs, spatial nulls & ODMAP v1.0",
       "Multi-species flora: range cubes, CANAPE, bioregions, Gi*, refugia, circuits, EDGE2 & 30x30",
-      "Drop-in acceleration of ranger/randomForest/flexsdm/biomod2/ecospat & suite benchmarks",
+      "Drop-in interoperability with ranger, randomForest, flexsdm, biomod2, ecospat, and disdat",
       "Deep-dive single-package tutorials & function references"
     ),
     `Where to go next` = c(
       "[Case Study 1: Rare species to spatial nulls and ODMAP v1.0](https://kkougiou.github.io/esmverse/articles/01-case-study-rare-species-to-odmap.html)",
       "[Case Study 2: Crete flora to CANAPE, refugia, and 30x30](https://kkougiou.github.io/esmverse/articles/02-case-study-flora-canape-to-30x30.html)",
-      "[Case Study 3: Interoperability, scaling, and benchmarks](https://kkougiou.github.io/esmverse/articles/03-scaling-interop-and-benchmarks.html)",
+      "[Case Study 3: Interoperability and ecosystem bridges](https://kkougiou.github.io/esmverse/articles/03-scaling-interop-and-benchmarks.html)",
       "[bivrfexact](https://kkougiou.github.io/bivrfexact/) · [fastnulls](https://kkougiou.github.io/fastnulls/) · [fastrelief](https://kkougiou.github.io/fastrelief/) · [fastesm](https://kkougiou.github.io/fastesm/) · [fastbiodiv](https://kkougiou.github.io/fastbiodiv/) · [fastcons](https://kkougiou.github.io/fastcons/)"
     ),
     check.names = FALSE
