@@ -1,0 +1,13 @@
+schema = 1
+profile = "r_package"
+mode = "report"
+r_version = "4.5.3"
+required = ["r_parse"]
+optional = ["lintr"]
+block = []
+protect = [
+  "DESCRIPTION",
+  "NAMESPACE",
+  "R/cite.R",
+  "tests/testthat/test-citation-provenance-08A.R"
+]

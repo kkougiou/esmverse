@@ -1,0 +1,905 @@
+---
+title: "2. Case Study: Crete Flora to CANAPE, Refugia, and 30x30"
+format: html
+---
+
+<!-- Precomputed from _src/02-case-study-flora-canape-to-30x30.qmd.orig via render_articles.R; do not edit by hand. -->
+
+<div class="esm-callout esm-callout-note" data-callout-kind="note">
+<div class="esm-callout-title">Virtual Crete Flora teaching dataset</div>
+
+All 12 species distributions (`Creta_*`), community suitability matrices, a tree and its node-age perturbations, functional traits, preliminary IUCN threat labels, climate scenarios, and synthetic reserve polygons in this case study are **virtual (simulated)** teaching datasets built on 250 m Crete topography (`EPSG:2100`, Greek Grid). They are not real Cretan endemic plants.
+
+The maps use Blake Robert Mills’ `MetBrewer` palette `Hokusai1` (CC0), reversed with an extra teal stop (`#4A7D82`).
+
+**Crete elevation data**
+
+produced using Copernicus WorldDEM™-90 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved.
+
+The organisations in charge of the Copernicus programme by law or by delegation do not incur any liability for any use of the Copernicus WorldDEM™-90.
+
+GPL-3 covers the package code. The Copernicus licence governs the elevation data and their derivatives. If you grant others the right to distribute the original or modified data or communicate them to the public, you must bind them to Article 6(a)–(d), including the applicable source and liability notices and the prohibition on implying official endorsement.
+
+</div>
+
+Once single-species distribution models are projected across a regional flora, conservation planning requires connecting macroecology, evolutionary history, climate velocity, landscape connectivity, and spatial prioritisation on one shared grid. This second cross-package case study links five ESM-verse packages in a single reproducible Crete workflow: **`esmverse`** (climate/relief loading and object-driven citations), **`fastbiodiv`** (64-bit range cubes, `SESAM` assembly, phylogenetic endemism, single-tree and `multiPhylo` CANAPE, bioregions, `Gi*` transitions, and reserve coverage), **`fastnulls`** (community randomisation foundations), **`fastcons`** (climate velocity, functional refugia, Kirchhoff circuits, full-tree `EDGE2`, and area-matched `CAZ` and `ABF` comparisons), and **`fastrelief`** (250 m SwissTopo/Imhof cartography).
+
+## 1. Assemble 64-bit range cubes, SESAM PRR, and phylogenetic endemism
+
+We attach `esmverse`, load Crete's 1 km environmental predictors, 250 m relief, and the 12-species simulated community probability matrices (`crete_community_probs`, covering 8,983 terrestrial 1 km² cells under baseline and `SSP585` climates), and pack both slices into compact 64-bit `esm_cube` bitsets (`biodiv_as_cube()`):
+
+
+```r
+library(esmverse)
+library(terra)
+library(sf)
+library(ape)
+library(ggplot2)
+library(patchwork)
+
+env <- crete_load_env(include_relief = TRUE)
+data("crete_community_probs", "crete_tree", "crete_trees",
+     "crete_traits", "crete_iucn", "crete_reserves",
+     "crete_boundary", package = "esmverse")
+
+tmpl <- env$current[[1L]]
+land_cells <- crete_community_probs$cells
+
+build_comm <- function(mat) {
+  do.call(c, lapply(seq_len(ncol(mat)), function(j) {
+    r <- rast(tmpl)
+    vals <- rep(NA_real_, ncell(r))
+    vals[land_cells] <- mat[, j]
+    values(r) <- vals
+    names(r) <- colnames(mat)[j]
+    r
+  }))
+}
+
+cur_prob <- build_comm(crete_community_probs$present)
+fut_prob <- build_comm(crete_community_probs$future_ssp585)
+
+cube_cur <- biodiv_as_cube(
+  cur_prob >= 0.25,
+  valid_cells = land_cells,
+  binary_policy = "strict_binary"
+)
+cube_fut <- biodiv_as_cube(
+  fut_prob >= 0.25,
+  valid_cells = land_cells,
+  binary_policy = "strict_binary"
+)
+```
+
+Next, we assemble communities under the **SESAM Probability Ranking Rule** (`biodiv_sesam_prr()`; Guisan & Rahbek, 2011; D'Amen et al., 2015), evaluate threshold-free probabilistic phylogenetic endemism (`biodiv_alpha_prob()`; Kling, 2025, MEE), and measure baseline-referenced temporal endemism change (`biodiv_endemism_weighted_change(range_reference = "baseline_pooled")`, holding baseline clade range weights fixed so contracting ranges never create artificial endemism gains):
+
+
+```r
+prr_mat <- biodiv_sesam_prr(
+  proba = crete_community_probs$present,
+  sr = rowSums(crete_community_probs$present),
+  tie_breaking = "random",
+  seed = 101L,
+  n_threads = 1L
+)
+
+alpha_cur <- biodiv_alpha_prob(
+  cur_prob, tree = crete_tree, clade_rule = "prob_union",
+  as_raster = TRUE, n_threads = 1L
+)
+alpha_fut <- biodiv_alpha_prob(
+  fut_prob, tree = crete_tree, clade_rule = "prob_union",
+  as_raster = TRUE, n_threads = 1L
+)
+ewc <- biodiv_endemism_weighted_change(
+  cur = cur_prob, fut = fut_prob, tree = crete_tree,
+  probabilistic = TRUE, range_reference = "baseline_pooled",
+  as_raster = TRUE, n_threads = 1L
+)
+```
+
+Table: Live rows of alpha_cur$metrics returned by biodiv_alpha_prob() across Crete land cells.
+
+| SR_prob| WE_prob| PD_prob| PE_prob| CD_prob| CE_prob| RPD_prob| RPE_prob|
+|-------:|-------:|-------:|-------:|-------:|-------:|--------:|--------:|
+|   1.253|  0.0012| 68.0645|  0.0523|  3.4303|  0.0022|  19.8423|  23.6515|
+|   1.361|  0.0013| 72.6080|  0.0563|  3.6256|  0.0023|  20.0267|  24.0945|
+|   1.254|  0.0012| 68.2845|  0.0520|  3.4637|  0.0022|  19.7144|  23.5096|
+|   1.363|  0.0014| 72.4835|  0.0568|  3.5907|  0.0023|  20.1866|  24.3328|
+|   1.521|  0.0015| 79.1544|  0.0643|  3.8058|  0.0025|  20.7985|  25.5450| 
+
+
+<details class="code-fold">
+<summary>Show baseline PE and temporal dPE Crete map code</summary>
+
+```r
+rel_crete <- biodiv_relief(
+  env$relief,
+  relief_style = "hypso_swiss",
+  sea_style = "coastal",
+  z_factor = 3.2,
+  shade_k = c(0.24, 0.92),
+  local_relief_radius_m = 3000,
+  n_threads = 1L
+)
+
+crete_places <- data.frame(
+  x = c(501000, 579000, 643000, 570000, 560000),
+  y = c(3910000, 3897000, 3889000, 3944000, 3856000),
+  label = c("Lefka Ori", "Mt. Psiloritis", "Mt. Dikti",
+            "Cretan Sea", "Libyan Sea"),
+  fontface = c("bold", "bold", "bold", "italic", "italic"),
+  colour = c("#111827", "#111827", "#111827", "#24476B", "#24476B"),
+  size = c(3.1, 3.1, 3.1, 2.8, 2.8),
+  stringsAsFactors = FALSE
+)
+
+pal_hokusai <- grDevices::colorRampPalette(
+  c("#224B5E", "#4A7D82", "#94B594", "#EDC775",
+    "#E09351", "#DF7E66", "#B75347", "#6D2F20"),
+  space = "Lab"
+)(100L)
+
+pal_div_loss <- c("#9E1B32", "#E07A5F", "#DDD9CE", "#5A9AC6", "#2166AC")
+pe_r <- alpha_cur$raster[["PE_prob"]] * 100
+dpe_r <- ewc$raster[["dPE"]] * 100
+dpe_lim <- round(max(abs(stats::quantile(
+  values(dpe_r, mat = FALSE), c(0.02, 0.98), na.rm = TRUE
+))), 1)
+dpe_r <- clamp(dpe_r, lower = -dpe_lim, upper = dpe_lim)
+pe_max <- round(max(values(pe_r, mat = FALSE), na.rm = TRUE), 1)
+pe_r <- clamp(pe_r, lower = 0, upper = pe_max)
+
+p_pe <- biodiv_map_continuous(
+  pe_r,
+  relief = rel_crete, boundary = crete_boundary,
+  place_labels = crete_places,
+  palette = pal_hokusai,
+  limits = c(0, pe_max),
+  breaks = round(seq(0, pe_max, length.out = 5L), 1),
+  overlay_alpha = 0.66,
+  legend_title = "Baseline probabilistic phylogenetic endemism (x 100)",
+  scalebar = TRUE, north_arrow = TRUE, furniture_loc = "bl",
+  font_family = "Palatino Linotype", n_threads = 1L
+)$plot +
+  annotate(
+    "label", x = 714000, y = 3951500,
+    label = "(a) Baseline probabilistic PE",
+    hjust = 1, vjust = 1, family = "Palatino Linotype",
+    fontface = "bold", size = 3.2,
+    fill = scales::alpha("white", 0.92),
+    colour = "#12201E", linewidth = 0.3
+  )
+
+p_dpe <- biodiv_map_continuous(
+  dpe_r,
+  relief = rel_crete, boundary = crete_boundary,
+  palette = pal_div_loss,
+  limits = c(-dpe_lim, dpe_lim),
+  breaks = round(seq(-dpe_lim, dpe_lim, length.out = 5L), 1),
+  overlay_alpha = 0.66,
+  legend_title = "Baseline-referenced PE change under SSP585 (x 100)",
+  scalebar = FALSE, north_arrow = FALSE,
+  font_family = "Palatino Linotype", n_threads = 1L
+)$plot +
+  annotate(
+    "label", x = 714000, y = 3951500,
+    label = "(b) Temporal PE shift (SSP585 - Baseline)",
+    hjust = 1, vjust = 1, family = "Palatino Linotype",
+    fontface = "bold", size = 3.2,
+    fill = scales::alpha("white", 0.92),
+    colour = "#12201E", linewidth = 0.3
+  )
+
+p_pe / p_dpe
+```
+
+</details>
+
+![Probabilistic phylogenetic endemism across the 12-species Crete Virtual Flora on 250 m SwissTopo/Imhof relief: (a) baseline PE_prob concentrates on Lefka Ori, Mt. Psiloritis, Mt. Dikti, and western gorges; (b) baseline-referenced temporal change (dPE under SSP585, warm-stone midpoint at zero) reveals mid-slope contraction and summit retention.](figures/02-case-study-flora-canape-to-30x30/cs2-map-pe-shift-1.png){width=100% fig-alt="Two-panel stacked Crete relief map showing baseline probabilistic phylogenetic endemism in panel a and diverging baseline-referenced temporal phylogenetic endemism shift under SSP585 in panel b."}
+
+## 2. CANAPE, community null models, bioregions, and `Gi*` hotspots
+
+Behind `fastbiodiv` and `fastnulls` sits a shared C++17 suite of community matrix randomisers: Gotelli's (2000) `sim1` to `sim9` co-occurrence hierarchy (ranging from equiprobable `sim1` through fixed-row/fixed-column Curveball `sim9`; Strona et al., 2014), continuous and multi-state categorical matrix randomisers (`binned_curveball`, `categorical_curveball`, and `categorical_swap` in `fastnulls::null_randomize()`, following Kling, 2025, CRAN), and `fastnulls`'s local distance-constrained Curveball variant `spatial_swap` (extending Strona et al., 2014; distinct from `SESraster`'s weighted raster placement in Heming et al., 2024).
+
+Here we run fixed-margin Curveball **CANAPE** (Mishler et al., 2014; Nitta et al., 2023) on both the simulated phylogeny (`crete_tree`) and ten node-age perturbations of that tree (`crete_trees`), delineate four floristic **bioregions** (`biodiv_bioregions(chaining_guard = TRUE)`; Kreft & Jetz, 2010), and track statistically significant **Getis-Ord $G_i^*$** phylogenetic-endemism hotspot transitions from baseline to `SSP585` (`biodiv_gstar()`, `biodiv_gstar_transitions()`; Ord & Getis, 1995; Benjamini & Hochberg, 1995).
+
+The perturbations change branch lengths on a single topology. Shared randomisations can bias modal class stability upwards at small draw counts. The ten-tree example uses 49 draws, so its minimum add-one probability is 0.02 and the 0.01 super-endemism threshold is out of reach.
+
+
+```r
+canape_bin <- biodiv_canape(
+  cube_cur, tree = crete_tree, n_rand = 99L,
+  burnin_trades = 6000L, thin_trades = 50L,
+  n_chains = 2L, as_raster = TRUE, seed = 201L, n_threads = 1L
+)
+
+canape_perturbed <- biodiv_canape(
+  cube_cur, tree = crete_trees, n_rand = 49L,
+  burnin_trades = 4000L, thin_trades = 40L,
+  as_raster = TRUE, seed = 202L, n_threads = 1L
+)
+
+bioreg <- biodiv_bioregions(
+  cube_cur, tree = crete_tree, metric = "simpson",
+  k = 4L, clust_method = "ward.D2",
+  chaining_guard = TRUE, as_raster = TRUE,
+  seed = 203L, n_threads = 1L
+)
+
+gs_cur <- biodiv_gstar(
+  alpha_cur$raster[["PE_prob"]],
+  nsim = 199L, p_adjust = "BH", seed = 204L, n_threads = 1L
+)
+gs_fut <- biodiv_gstar(
+  alpha_fut$raster[["PE_prob"]],
+  nsim = 199L, p_adjust = "BH", seed = 205L, n_threads = 1L
+)
+gs_trans <- biodiv_gstar_transitions(
+  list(Baseline = gs_cur, SSP585 = gs_fut),
+  use_adjusted = TRUE, as_raster = TRUE
+)
+```
+
+Table: Binary Curveball CANAPE cell counts across the 12-species Crete Virtual Flora.
+
+|CANAPE class    | Crete 1 km² cells| Occupied share (%)|
+|:---------------|-----------------:|------------------:|
+|Unoccupied      |               220|                 NA|
+|Not significant |              4117|              46.98|
+|Neo-endemism    |              1542|              17.60|
+|Paleo-endemism  |               885|              10.10|
+|Mixed endemism  |               824|               9.40|
+|Super-endemism  |              1395|              15.92| 
+
+Table: BH-adjusted Getis-Ord Gi* phylogenetic-endemism hotspot transitions under SSP585.
+
+|Gi* PE_prob transition | Cells (1 km²)| Share (%)|
+|:----------------------|-------------:|---------:|
+|Persistent Hotspot     |           445|      4.95|
+|Emerging Hotspot       |            92|      1.02|
+|Lost Hotspot           |          1256|     13.98|
+|Coldspot (Any Slice)   |          2738|     30.48|
+|Never Significant      |          4452|     49.56| 
+
+<div class="esm-tabs">
+<ul class="nav nav-tabs" role="tablist">
+  <li class="nav-item" role="presentation"><button class="nav-link active" id="esmtab-02-case-study-flora-canape-to-30x30-1-1-tab" data-bs-toggle="tab" data-bs-target="#esmtab-02-case-study-flora-canape-to-30x30-1-1" type="button" role="tab" aria-controls="esmtab-02-case-study-flora-canape-to-30x30-1-1" aria-selected="true">Evolutionary endemism (<code>CANAPE</code>)</button></li>
+  <li class="nav-item" role="presentation"><button class="nav-link" id="esmtab-02-case-study-flora-canape-to-30x30-1-2-tab" data-bs-toggle="tab" data-bs-target="#esmtab-02-case-study-flora-canape-to-30x30-1-2" type="button" role="tab" aria-controls="esmtab-02-case-study-flora-canape-to-30x30-1-2" aria-selected="false">Floristic bioregions</button></li>
+  <li class="nav-item" role="presentation"><button class="nav-link" id="esmtab-02-case-study-flora-canape-to-30x30-1-3-tab" data-bs-toggle="tab" data-bs-target="#esmtab-02-case-study-flora-canape-to-30x30-1-3" type="button" role="tab" aria-controls="esmtab-02-case-study-flora-canape-to-30x30-1-3" aria-selected="false"><code>Gi*</code> hotspot transitions</button></li>
+</ul>
+<div class="tab-content">
+<div class="tab-pane fade show active" id="esmtab-02-case-study-flora-canape-to-30x30-1-1" role="tabpanel" aria-labelledby="esmtab-02-case-study-flora-canape-to-30x30-1-1-tab">
+
+
+
+<details class="code-fold">
+<summary>Show Crete CANAPE map code</summary>
+
+```r
+mp_canape <- biodiv_map_canape(
+  canape_bin,
+  relief = rel_crete,
+  boundary = crete_boundary,
+  place_labels = crete_places,
+  overlay_alpha = 0.66,
+  scalebar = TRUE,
+  north_arrow = TRUE,
+  furniture_loc = "bl",
+  font_family = "Palatino Linotype",
+  n_threads = 1L
+)
+mp_canape$plot
+```
+
+</details>
+
+![Curveball CANAPE evolutionary endemism centres draped over 250 m SwissTopo/Imhof Crete relief with fastrelief::biodiv_map_canape(), separating alpine neo-endemism on Lefka Ori, Mt. Psiloritis, and Mt. Dikti from western gorge palaeo-, mixed-, and super-endemism.](figures/02-case-study-flora-canape-to-30x30/cs2-map-canape-1.png){width=100% fig-alt="SwissTopo relief map of Crete showing categorical CANAPE endemism classes, highlighting neo-endemism on high mountain summits and palaeo-, mixed-, and super-endemism in western Crete."}
+
+
+</div>
+<div class="tab-pane fade" id="esmtab-02-case-study-flora-canape-to-30x30-1-2" role="tabpanel" aria-labelledby="esmtab-02-case-study-flora-canape-to-30x30-1-2-tab">
+
+
+
+<details class="code-fold">
+<summary>Show Crete floristic bioregions map code</summary>
+
+```r
+biodiv_map_bioregions(
+  bioreg,
+  relief = rel_crete,
+  boundary = crete_boundary,
+  place_labels = crete_places,
+  overlay_alpha = 0.66,
+  scalebar = TRUE,
+  north_arrow = TRUE,
+  furniture_loc = "bl",
+  font_family = "Palatino Linotype",
+  n_threads = 1L
+)$plot
+```
+
+</details>
+
+![Four phylogenetic Simpson-turnover floristic bioregions (ward.D2 with chaining_guard = TRUE) rendered over 250 m SwissTopo/Imhof Crete relief via biodiv_map_bioregions().](figures/02-case-study-flora-canape-to-30x30/cs2-map-bioregions-1.png){width=100% fig-alt="SwissTopo relief map of Crete partitioned into four phylogenetic floristic bioregions separating high mountain massifs, western gorges, and mid-elevation zones."}
+
+
+</div>
+<div class="tab-pane fade" id="esmtab-02-case-study-flora-canape-to-30x30-1-3" role="tabpanel" aria-labelledby="esmtab-02-case-study-flora-canape-to-30x30-1-3-tab">
+
+
+
+<details class="code-fold">
+<summary>Show Getis-Ord Gi* hotspot transition map code</summary>
+
+```r
+biodiv_map_gstar(
+  gs_trans,
+  relief = rel_crete,
+  boundary = crete_boundary,
+  place_labels = crete_places,
+  overlay_alpha = 0.66,
+  scalebar = TRUE,
+  north_arrow = TRUE,
+  furniture_loc = "bl",
+  font_family = "Palatino Linotype",
+  n_threads = 1L
+)$plot
+```
+
+</details>
+
+![Benjamini-Hochberg-adjusted Getis-Ord Gi* phylogenetic-endemism hotspot transitions from baseline to SSP585 across Crete rendered with biodiv_map_gstar().](figures/02-case-study-flora-canape-to-30x30/cs2-map-gstar-1.png){width=100% fig-alt="SwissTopo relief map of Crete showing statistically significant Getis-Ord Gi* persistent, emerging, and lost phylogenetic-endemism hotspot clusters under SSP585."}
+
+
+</div>
+</div>
+</div>
+
+## 3. Climate velocity, functional refugia, and Kirchhoff circuit corridors
+
+Passing the baseline and `SSP585` rasters directly into **`fastcons`** quantifies how rapidly species must track shifting climates and which corridors connect mountain refugia:
+
+- `biodiv_climate_velocity()` and `biodiv_mce()` measure gradient velocity (`gVoCC`; Loarie et al., 2009) and barrier-routed Minimum Climate Exposure (`MCE`; Dobrowski & Parks, 2016).
+- `biodiv_functional_refugia()` combines baseline occupancy, future suitability, and realistic dispersal rates (`0.30 km/yr` over `70` years) into *in situ*, *stepping-stone*, *ex situ*, and *lost-isolated* classes.
+- `biodiv_suitability_to_resistance()` (Keeley et al., 2016) and `biodiv_connectivity(method = "circuit")` solve pairwise Kirchhoff circuit current across the five synthetic Crete reserves (McRae et al., 2008; cf. `Circuitscape.jl`, Anantharaman et al., 2020, which uses CHOLMOD/AMG-PCG) using `fastcons`'s superposition `IC(0)` preconditioned conjugate gradient solver.
+
+
+```r
+vel_g <- biodiv_climate_velocity(
+  env$current[["temp"]],
+  env$scenarios$gcm2_ssp585[["temp"]],
+  method = "gradient", dt_yr = 70, n_threads = 1L
+)
+
+cur_bin_r <- (cur_prob >= 0.45) * 1L
+fut_bin_r <- (fut_prob >= 0.45) * 1L
+
+func_ref <- biodiv_functional_refugia(
+  cur_bin_r,
+  list(ssp585 = fut_bin_r),
+  dispersal_km_yr = 0.30,
+  dt_yr = 70,
+  weights = "we",
+  n_threads = 1L
+)
+
+mean_suit <- app(cur_prob, fun = "mean", na.rm = TRUE)
+res_2km <- aggregate(
+  biodiv_suitability_to_resistance(mean_suit, method = "keeley", c = 6),
+  fact = 2L, fun = "mean", na.rm = TRUE
+)
+res_pts <- suppressWarnings(st_centroid(crete_reserves))
+
+conn_circ <- biodiv_connectivity(
+  resistance = res_2km,
+  sources = res_pts,
+  method = "circuit",
+  n_threads = 1L
+)
+```
+
+<div class="esm-tabs">
+<ul class="nav nav-tabs" role="tablist">
+  <li class="nav-item" role="presentation"><button class="nav-link active" id="esmtab-02-case-study-flora-canape-to-30x30-2-1-tab" data-bs-toggle="tab" data-bs-target="#esmtab-02-case-study-flora-canape-to-30x30-2-1" type="button" role="tab" aria-controls="esmtab-02-case-study-flora-canape-to-30x30-2-1" aria-selected="true">Dominant functional refugia</button></li>
+  <li class="nav-item" role="presentation"><button class="nav-link" id="esmtab-02-case-study-flora-canape-to-30x30-2-2-tab" data-bs-toggle="tab" data-bs-target="#esmtab-02-case-study-flora-canape-to-30x30-2-2" type="button" role="tab" aria-controls="esmtab-02-case-study-flora-canape-to-30x30-2-2" aria-selected="false">Kirchhoff circuit pinch-points</button></li>
+  <li class="nav-item" role="presentation"><button class="nav-link" id="esmtab-02-case-study-flora-canape-to-30x30-2-3-tab" data-bs-toggle="tab" data-bs-target="#esmtab-02-case-study-flora-canape-to-30x30-2-3" type="button" role="tab" aria-controls="esmtab-02-case-study-flora-canape-to-30x30-2-3" aria-selected="false">Gradient climate velocity (<code>gVoCC</code>)</button></li>
+</ul>
+<div class="tab-content">
+<div class="tab-pane fade show active" id="esmtab-02-case-study-flora-canape-to-30x30-2-1" role="tabpanel" aria-labelledby="esmtab-02-case-study-flora-canape-to-30x30-2-1-tab">
+
+
+
+<details class="code-fold">
+<summary>Show Crete functional refugia map code</summary>
+
+```r
+cls_r <- func_ref$consensus[["0.3"]][["modal_class"]]
+num_r <- rast(cls_r)
+values(num_r) <- as.integer(values(cls_r, mat = FALSE))
+
+biodiv_map_categorical(
+  num_r,
+  class_codes = 0:4,
+  class_labels = c(
+    "Unoccupied", "In situ", "Stepping stone",
+    "Ex situ", "Lost isolated"
+  ),
+  class_colours = c(
+    "#DCDAD2", "#1B7837", "#E69F00", "#2B83BA", "#B2182B"
+  ),
+  relief = rel_crete,
+  boundary = crete_boundary,
+  overlay_polys = crete_reserves,
+  place_labels = crete_places,
+  overlay_alpha = 0.66,
+  legend_title = NULL,
+  scalebar = TRUE,
+  north_arrow = TRUE,
+  furniture_loc = "bl",
+  font_family = "Palatino Linotype",
+  n_threads = 1L
+)$plot
+```
+
+</details>
+
+![Dominant weighted-endemism functional refugium classes under SSP585 (0.30 km/yr dispersal over 70 years) draped over 250 m SwissTopo/Imhof Crete relief with synthetic reserve outlines.](figures/02-case-study-flora-canape-to-30x30/cs2-map-refugia-1.png){width=100% fig-alt="SwissTopo relief map of Crete showing dominant functional refugia classes: green in situ summit refugia on Lefka Ori, Mt. Psiloritis, and Mt. Dikti surrounded by amber stepping-stone slopes, blue ex situ upslope zones, and crimson lost-isolated margins."}
+
+
+</div>
+<div class="tab-pane fade" id="esmtab-02-case-study-flora-canape-to-30x30-2-2" role="tabpanel" aria-labelledby="esmtab-02-case-study-flora-canape-to-30x30-2-2-tab">
+
+
+
+<details class="code-fold">
+<summary>Show Kirchhoff circuit current Crete map code</summary>
+
+```r
+cur_c <- conn_circ$current
+c_vals <- values(cur_c, mat = FALSE)
+c_pos <- c_vals[is.finite(c_vals) & c_vals > 0]
+c_log <- clamp(
+  app(cur_c, function(x) log10(pmax(x, stats::quantile(c_pos, 0.05)))),
+  lower = -6, upper = 1
+)
+c_log <- mask(
+  resample(c_log, env$current[[1L]], method = "near"),
+  env$current[[1L]]
+)
+
+biodiv_map_continuous(
+  c_log,
+  relief = rel_crete,
+  boundary = crete_boundary,
+  overlay_polys = crete_reserves,
+  place_labels = crete_places,
+  palette = pal_hokusai,
+  limits = c(-6, 1),
+  breaks = c(-6, -4, -2, 0, 1),
+  overlay_alpha = 0.66,
+  legend_title = paste0(
+    "Log10 Kirchhoff circuit current density (reserve network)"
+  ),
+  scalebar = TRUE,
+  north_arrow = TRUE,
+  furniture_loc = "bl",
+  font_family = "Palatino Linotype",
+  n_threads = 1L
+)$plot
+```
+
+</details>
+
+![Log10 pairwise Kirchhoff circuit current density connecting the five synthetic Crete reserves over 250 m SwissTopo/Imhof relief, highlighting high-current mountain-pass corridors.](figures/02-case-study-flora-canape-to-30x30/cs2-map-circuit-1.png){width=100% fig-alt="SwissTopo relief map of Crete showing log10 Kirchhoff electrical current density connecting five reserve centroids across central mountain corridors."}
+
+
+</div>
+<div class="tab-pane fade" id="esmtab-02-case-study-flora-canape-to-30x30-2-3" role="tabpanel" aria-labelledby="esmtab-02-case-study-flora-canape-to-30x30-2-3-tab">
+
+
+
+<details class="code-fold">
+<summary>Show gradient climate velocity Crete map code</summary>
+
+```r
+gv_r <- vel_g$raster[[1L]]
+gv_cap <- round(
+  unname(stats::quantile(values(gv_r, mat = FALSE), 0.96, na.rm = TRUE)), 2
+)
+gv_r <- clamp(gv_r, lower = 0, upper = gv_cap)
+
+biodiv_map_continuous(
+  gv_r,
+  relief = rel_crete,
+  boundary = crete_boundary,
+  place_labels = crete_places,
+  palette = pal_hokusai,
+  limits = c(0, gv_cap),
+  breaks = round(seq(0, gv_cap, length.out = 5L), 2),
+  overlay_alpha = 0.66,
+  legend_title = "Gradient climate velocity (km/yr, 96th pct cap)",
+  scalebar = TRUE,
+  north_arrow = TRUE,
+  furniture_loc = "bl",
+  font_family = "Palatino Linotype",
+  n_threads = 1L
+)$plot
+```
+
+</details>
+
+![Gradient climate velocity (gVoCC, km/yr, capped at 96th percentile) under GCM2 SSP585 over 250 m SwissTopo/Imhof Crete relief: steep mountain flanks compress isotherms and buffer velocity compared with flat coastal plains.](figures/02-case-study-flora-canape-to-30x30/cs2-map-velocity-1.png){width=100% fig-alt="SwissTopo relief map of Crete showing low gradient climate velocity across steep mountain massifs and high velocity across flat coastal plains."}
+
+
+</div>
+</div>
+</div>
+
+## 4. Full-tree `EDGE2`, area-matched `CAZ` and `ABF` selections, and `esmverse_cite()`
+
+Finally, we compute full-phylogeny **`EDGE2`** evolutionary distinctiveness and extinction risk (`biodiv_edge(method = "edge2")`; Gumbs et al., 2023; exact fixed-$p$ `ED2` identity, with category-based `GE2` uncertainty draws sampled via `fastcons`'s local uniform-quintile monotone Fritsch-Carlson spline), weight Core-Area Zonation (**`CAZ`**; Moilanen et al., 2005) and Additive Benefit Function (**`ABF`**; Moilanen, 2007) by species `EDGE2` scores while locking in existing synthetic reserves (`locked_in = crete_reserves`, `export_prioritizr = TRUE`), export inputs for `prioritizr` (Hanson et al., 2025), and quantify exact planar polygon protected-area overlap (`biodiv_pa_coverage()`):
+
+
+```r
+edge2 <- biodiv_edge(
+  crete_tree, crete_iucn,
+  cube = cube_cur, fut_cube = cube_fut,
+  method = "edge2", n_pext_draws = 100L,
+  as_raster = TRUE, seed = 301L, n_threads = 1L
+)
+
+edge_wts <- setNames(
+  edge2$species_table$EDGE2,
+  edge2$species_table$species
+)
+
+prio_caz <- biodiv_prioritize(
+  cube_cur, rule = "caz",
+  sp_weights = edge_wts,
+  locked_in = crete_reserves,
+  as_raster = TRUE,
+  export_prioritizr = TRUE,
+  n_threads = 1L
+)
+prio_abf <- biodiv_prioritize(
+  cube_cur, rule = "abf",
+  sp_weights = edge_wts,
+  locked_in = crete_reserves,
+  as_raster = TRUE,
+  n_threads = 1L
+)
+
+pa_cov <- biodiv_pa_coverage(
+  surface_raster = (prio_caz$raster >= 0.70) * 1L,
+  domain_poly = crete_boundary,
+  pa_polys = crete_reserves,
+  class_values = 1L,
+  n_threads = 1L
+)
+```
+
+We retain the synthetic reserves and add cells with an `ABF` priority rank of at least 0.76. For each species we check coverage of 35% of its present-day range, defined here by suitability of at least 0.35. We compare this illustrative selection with `CAZ` at 30% of the eligible area and at the area selected by `ABF`. No MILP was solved, so these overlaps describe the two rankings and provide no evidence of optimality.
+
+
+```r
+pu_ids <- paste0("PU_", land_cells)
+lck_v <- values(
+  prio_caz$prioritizr_inputs$locked_in, mat = FALSE
+)[land_cells]
+is_mand <- !is.na(lck_v) & lck_v > 0
+
+units_df <- data.frame(
+  pu_id = pu_ids, eligible = TRUE,
+  mandatory = is_mand, area_km2 = cube_cur$cell_area_km2,
+  stringsAsFactors = FALSE
+)
+amt_mat <- (crete_community_probs$present >= 0.35) * 1.0
+rownames(amt_mat) <- pu_ids
+# These amounts describe the present-day baseline on the same land grid.
+target <- round(0.35 * colSums(amt_mat), 2)
+abf_selected <- is_mand | (
+  !is.na(prio_abf$priority_rank) & prio_abf$priority_rank >= 0.76
+)
+stopifnot(
+  identical(rownames(amt_mat), units_df$pu_id),
+  !anyDuplicated(pu_ids),
+  length(abf_selected) == nrow(amt_mat),
+  all(abf_selected[units_df$mandatory])
+)
+covered <- colSums(amt_mat[abf_selected, , drop = FALSE])
+area <- units_df$area_km2
+abf_area <- sum(area[abf_selected])
+unmet <- sum(covered < target)
+
+# Include reserves first and break tied CAZ ranks by planning unit ID.
+ranks <- prio_caz$priority_rank
+ranks[is.na(ranks)] <- 0
+optional <- which(!units_df$mandatory)
+ranked <- optional[order(-ranks[optional], pu_ids[optional], method = "radix")]
+fixed_area <- sum(area[units_df$mandatory])
+prefix_area <- fixed_area + c(0, cumsum(area[ranked]))
+
+# Use the nearest whole-unit prefix for each area budget.
+caz_prefix <- function(budget) {
+  count <- which.min(abs(prefix_area - budget)) - 1L
+  units_df$mandatory | seq_along(area) %in% ranked[seq_len(count)]
+}
+overlap <- function(selected) {
+  sum(area[selected & abf_selected]) / sum(area[selected | abf_selected])
+}
+caz_30 <- caz_prefix(0.30 * sum(area))
+in_caz <- caz_prefix(abf_area)
+matched_area <- sum(area[in_caz])
+stopifnot(all(in_caz[units_df$mandatory]))
+```
+
+Table: Top six virtual Crete taxa ranked by full-phylogeny EDGE2.
+
+|species          |category |    ED2|   GE2|  EDGE2|
+|:----------------|:--------|------:|-----:|------:|
+|Creta_samariae   |CR       | 46.032| 0.962| 44.436|
+|Creta_gramvousae |CR       | 37.660| 0.983| 36.451|
+|Creta_chaniensis |VU       | 58.334| 0.241| 13.737|
+|Creta_sitiae     |EN       | 19.207| 0.496|  9.666|
+|Creta_lasithii   |VU       | 22.945| 0.229|  5.364|
+|Creta_diktiana   |EN       |  5.860| 0.500|  3.089| 
+
+Table: Baseline coverage and overlap of ABF and CAZ selections on Crete.
+
+|Present-day selection metric                          |Value |
+|:-----------------------------------------------------|:-----|
+|Species below the 35% baseline target                 |5     |
+|ABF share of eligible area                            |23.5% |
+|Jaccard with CAZ at 30% area                          |0.785 |
+|Jaccard with area-matched CAZ                         |0.950 |
+|`prio_caz$targets` (mean range protected at 30% area) |53.5% | 
+
+<div class="esm-tabs">
+<ul class="nav nav-tabs" role="tablist">
+  <li class="nav-item" role="presentation"><button class="nav-link active" id="esmtab-02-case-study-flora-canape-to-30x30-3-1-tab" data-bs-toggle="tab" data-bs-target="#esmtab-02-case-study-flora-canape-to-30x30-3-1" type="button" role="tab" aria-controls="esmtab-02-case-study-flora-canape-to-30x30-3-1" aria-selected="true"><code>EDGE2</code>-weighted 30x30 <code>CAZ</code> map</button></li>
+  <li class="nav-item" role="presentation"><button class="nav-link" id="esmtab-02-case-study-flora-canape-to-30x30-3-2-tab" data-bs-toggle="tab" data-bs-target="#esmtab-02-case-study-flora-canape-to-30x30-3-2" type="button" role="tab" aria-controls="esmtab-02-case-study-flora-canape-to-30x30-3-2" aria-selected="false"><code>CAZ</code> vs <code>ABF</code> representation curves</button></li>
+</ul>
+<div class="tab-content">
+<div class="tab-pane fade show active" id="esmtab-02-case-study-flora-canape-to-30x30-3-1" role="tabpanel" aria-labelledby="esmtab-02-case-study-flora-canape-to-30x30-3-1-tab">
+
+
+
+<details class="code-fold">
+<summary>Show EDGE2-weighted CAZ and 30x30 expansion map code</summary>
+
+```r
+p_caz <- biodiv_map_continuous(
+  prio_caz$raster,
+  relief = rel_crete,
+  boundary = crete_boundary,
+  overlay_polys = crete_reserves,
+  place_labels = crete_places,
+  palette = rev(biodiv_palette("spectral_diverging", 100L)),
+  limits = c(0, 1),
+  overlay_alpha = 0.66,
+  legend_title = "EDGE2-weighted CAZ priority rank (reserves locked in)",
+  scalebar = TRUE, north_arrow = TRUE, furniture_loc = "bl",
+  font_family = "Palatino Linotype", n_threads = 1L
+)$plot +
+  annotate(
+    "label", x = 714000, y = 3951500,
+    label = "(a) Continuous EDGE2-weighted CAZ rank",
+    hjust = 1, vjust = 1, family = "Palatino Linotype",
+    fontface = "bold", size = 3.2,
+    fill = scales::alpha("white", 0.92),
+    colour = "#12201E", linewidth = 0.3
+  )
+
+z30_r <- rast(tmpl)
+z_vals <- rep(NA_integer_, ncell(z30_r))
+rk_v <- values(prio_caz$raster, mat = FALSE)[land_cells]
+z_vals[land_cells] <- ifelse(
+  is_mand, 3L,
+  ifelse(!is.na(rk_v) & rk_v >= 0.70, 2L, 1L)
+)
+values(z30_r) <- z_vals
+
+p_z30 <- biodiv_map_categorical(
+  z30_r,
+  class_codes = 1:3,
+  class_labels = c(
+    "Matrix (< 70th pct)",
+    "30x30 expansion (top 30%)",
+    "Existing locked reserves"
+  ),
+  class_colours = c("#DCDAD2", "#E08D45", "#1B7837"),
+  relief = rel_crete,
+  boundary = crete_boundary,
+  overlay_polys = crete_reserves,
+  place_labels = crete_places,
+  overlay_alpha = 0.66,
+  legend_title = NULL,
+  scalebar = FALSE, north_arrow = FALSE,
+  font_family = "Palatino Linotype", n_threads = 1L
+)$plot +
+  annotate(
+    "label", x = 714000, y = 3951500,
+    label = "(b) Locked reserves + 30x30 CAZ expansion",
+    hjust = 1, vjust = 1, family = "Palatino Linotype",
+    fontface = "bold", size = 3.2,
+    fill = scales::alpha("white", 0.92),
+    colour = "#12201E", linewidth = 0.3
+  )
+
+p_caz / p_z30
+```
+
+</details>
+
+![Spatial conservation prioritisation on 250 m SwissTopo/Imhof Crete relief: (a) continuous EDGE2-weighted CAZ priority rank with existing synthetic reserves locked in; (b) discrete 30x30 reserve expansion zones separating locked existing reserves (14.4% of Crete) from newly added top-30% priority cells.](figures/02-case-study-flora-canape-to-30x30/cs2-map-30x30-1.png){width=100% fig-alt="Two-panel stacked Crete relief map showing continuous EDGE2-weighted CAZ priority ranks in panel a and discrete 30x30 reserve expansion zones around existing synthetic reserves in panel b."}
+
+
+</div>
+<div class="tab-pane fade" id="esmtab-02-case-study-flora-canape-to-30x30-3-2" role="tabpanel" aria-labelledby="esmtab-02-case-study-flora-canape-to-30x30-3-2-tab">
+
+
+
+<details class="code-fold">
+<summary>Show CAZ vs ABF representation curves code</summary>
+
+```r
+caz_c <- prio_caz$curves
+abf_c <- prio_abf$curves
+cv_df <- rbind(
+  data.frame(pct = caz_c$pct_protected, val = 100 * caz_c$mean_prop,
+             rule = "CAZ", stat = "Mean representation"),
+  data.frame(pct = caz_c$pct_protected, val = 100 * caz_c$min_prop,
+             rule = "CAZ", stat = "Minimum taxon"),
+  data.frame(pct = abf_c$pct_protected, val = 100 * abf_c$mean_prop,
+             rule = "ABF", stat = "Mean representation"),
+  data.frame(pct = abf_c$pct_protected, val = 100 * abf_c$min_prop,
+             rule = "ABF", stat = "Minimum taxon")
+)
+
+ggplot(cv_df, aes(pct, val, colour = rule, linetype = stat)) +
+  geom_vline(
+    xintercept = 30, linetype = "dotted",
+    colour = "#5C6F6B", linewidth = 0.65
+  ) +
+  geom_line(linewidth = 1.05) +
+  scale_colour_manual(values = c("CAZ" = "#1B7837", "ABF" = "#C85A2B")) +
+  scale_linetype_manual(
+    values = c("Mean representation" = "solid", "Minimum taxon" = "dashed")
+  ) +
+  labs(
+    x = "Protected Crete land share (%)",
+    y = "Virtual species range protected (%)",
+    colour = "Removal rule",
+    linetype = "Metric"
+  ) +
+  theme_minimal(base_family = "Palatino Linotype", base_size = 12.2) +
+  theme(
+    plot.background = element_rect(fill = "#FFFFFF", colour = NA),
+    panel.background = element_rect(fill = "#FFFFFF", colour = NA),
+    panel.grid.minor = element_blank(),
+    panel.border = element_rect(
+      fill = NA, colour = "#2B3A42", linewidth = 0.4
+    ),
+    legend.position = "bottom",
+    legend.key.width = grid::unit(10, "mm"),
+    plot.margin = ggplot2::margin(8, 16, 8, 8)
+  )
+```
+
+</details>
+
+![Mean and minimum species range representation across protected-area expansion from 0% to 100% of Crete land cells under CAZ versus ABF removal rules (vertical dotted line marks the 30% area benchmark).](figures/02-case-study-flora-canape-to-30x30/cs2-plot-curves-1.svg){width=100% fig-alt="White-canvas line chart comparing mean and minimum species range representation from 0 to 100 percent of Crete protected under CAZ and ABF rules, showing CAZ raising the rarest species curve faster at the 30 percent target."}
+
+
+</div>
+</div>
+</div>
+
+`esmverse_cite()` uses the metadata and classes of the supplied objects. Inspect `cs2_refs$extensions` for method notes such as the local EDGE2 spline. For objects generated with `strata_shuffle` or fixed-orientation tiles, check the same field for those qualifications. Printed output includes notes, as comments for BibTeX. Text and combined files retain the notes, whereas a pure BibTeX file contains entries only.
+
+
+```r
+rel_cite <- biodiv_relief(
+  env$relief, relief_style = "hypso_swiss",
+  sea_style = "coastal", n_threads = 1L
+)
+mp_cnp_cite <- biodiv_map_canape(
+  canape_bin,
+  relief = rel_cite, boundary = crete_boundary,
+  overlay_alpha = 0.66, n_threads = 1L
+)
+
+cs2_refs <- esmverse_cite(
+  prr_mat, alpha_cur, ewc, canape_bin, bioreg, gs_trans,
+  vel_g, func_ref, conn_circ, edge2, prio_caz, prio_abf,
+  pa_cov, mp_cnp_cite,
+  format = "text"
+)
+length(cs2_refs$keys)
+```
+
+```
+#> [1] 40
+
+```
+
+```r
+cs2_refs$extensions
+```
+
+```
+#> [1] "canape_okabe includes two local colour substitutions (#507FFF Paleo, #D9D9D9 NS)"            
+#> [2] "EDGE2 category-based GE2 draws use fastcons uniform-quintile monotone Fritsch-Carlson spline"
+
+```
+
+Table: References identified from the supplied Case Study 2 objects. Method qualifications appear above.
+
+|Key                   |Formatted reference                                                                                                                                                                                                                                                                                                                                    |
+|:---------------------|:------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+|Anantharaman2020      |Anantharaman, Ranjan, Hall, Kimberly R., Shah, Viral B. & Edelman, Alan S. (2020). Circuitscape in Julia: High Performance Connectivity Modelling to Support Conservation Decisions. JuliaCon Proceedings, 1(1), 58. https://doi.org/10.21105/jcon.00058                                                                                               |
+|Benjamini1995         |Benjamini, Yoav & Hochberg, Yosef (1995). Controlling the False Discovery Rate: A Practical and Powerful Approach to Multiple Testing. Journal of the Royal Statistical Society Series B: Statistical Methodology, 57(1), 289-300. https://doi.org/10.1111/j.2517-6161.1995.tb02031.x                                                                  |
+|Bivand2018            |Bivand, Roger S. & Wong, David W. S. (2018). Comparing implementations of global and local indicators of spatial association. TEST, 27(3), 716-748. https://doi.org/10.1007/s11749-018-0599-x                                                                                                                                                          |
+|Burrows2011           |Burrows, Michael T., Schoeman, David S., Buckley, Lauren B., Moore, Pippa, Poloczanska, Elvira S., ... & Richardson, Anthony J. (2011). The Pace of Shifting Climate in Marine and Terrestrial Ecosystems. Science, 334(6056), 652-655. https://doi.org/10.1126/science.1210288                                                                        |
+|Carroll2015           |Carroll, Carlos, Lawler, Joshua J., Roberts, David R. & Hamann, Andreas (2015). Biotic and Climatic Velocity Identify Contrasting Areas of Vulnerability to Climate Change. PLOS ONE, 10(10), e0140486. https://doi.org/10.1371/journal.pone.0140486                                                                                                   |
+|Crisp2001             |Crisp, M. D., Laffan, S., Linder, H. P. & Monro, A. (2001). Endemism in the Australian flora. Journal of Biogeography, 28(2), 183-198. https://doi.org/10.1046/j.1365-2699.2001.00524.x                                                                                                                                                                |
+|DAmen2015             |D'Amen, Manuela, Dubuis, Anne, Fernandes, Rui F., Pottier, Julien, Pellissier, Loïc & Guisan, Antoine (2015). Using species richness and functional traits predictions to constrain assemblage predictions from stacked species distribution models. Journal of Biogeography, 42(7), 1255-1266. https://doi.org/10.1111/jbi.12485                      |
+|Daru2020              |Daru, Barnabas H., Karunarathne, Piyal & Schliep, Klaus (2020). phyloregion: R package for biogeographical regionalization and macroecology. Methods in Ecology and Evolution, 11(11), 1483-1491. https://doi.org/10.1111/2041-210x.13478                                                                                                              |
+|DiCola2017            |Di Cola, Valeria, Broennimann, Olivier, Petitpierre, Blaise, Breiner, Frank T., D'Amen, Manuela, ... & Guisan, Antoine (2017). ecospat: an R package to support spatial analyses and modeling of species niches and distributions. Ecography, 40(6), 774-787. https://doi.org/10.1111/ecog.02671                                                       |
+|Dufrene1997           |Dufrêne, Marc & Legendre, Pierre (1997). Species assemblages and indicator species: the need for a flexible asymmetrical approach. Ecological Monographs, 67(3), 345–366. https://doi.org/10.1890/0012-9615%281997%29067%5B0345:SAAIST%5D2.0.CO;2                                                                                                      |
+|Faith1992             |Faith, Daniel P. (1992). Conservation evaluation and phylogenetic diversity. Biological Conservation, 61(1), 1-10. https://doi.org/10.1016/0006-3207(92)91201-3                                                                                                                                                                                        |
+|GarciaMolinos2019     |García Molinos, Jorge, Schoeman, David S., Brown, Christopher J. & Burrows, Michael T. (2019). VoCC: An R package for calculating the velocity of climate change and related climatic metrics. Methods in Ecology and Evolution, 10(12), 2195-2202. https://doi.org/10.1111/2041-210x.13295                                                            |
+|Guisan2011            |Guisan, Antoine & Rahbek, Carsten (2011). SESAM - a new framework integrating macroecological and species distribution models for predicting spatio-temporal patterns of species assemblages. Journal of Biogeography, 38(8), 1433–1444. https://doi.org/10.1111/j.1365-2699.2011.02550.x                                                              |
+|Gumbs2023             |Gumbs, Rikki, Gray, Claudia L., Böhm, Monika, Burfield, Ian J., Couchman, Olivia R., ... & Rosindell, James (2023). The EDGE2 protocol: Advancing the prioritisation of Evolutionarily Distinct and Globally Endangered species for practical conservation action. PLOS Biology, 21(2), e3001991. https://doi.org/10.1371/journal.pbio.3001991         |
+|Hanson2025            |Hanson, Jeffrey O., Schuster, Richard, Strimas-Mackey, Matthew, Morrell, Nina, Edwards, Brandon P. M., ... & Possingham, Hugh P. (2025). Systematic conservation prioritization with the prioritizr R package. Conservation Biology, 39(1), e14376. https://doi.org/10.1111/cobi.14376                                                                 |
+|Hijmans2026           |Hijmans, Robert J., Brown, Andrew, Barbosa, A. Márcia, Cordano, Emanuele, Dyba, Krzysztof & Sumner, Michael D. (2026). terra: Spatial Data Analysis. R package version 1.9-67. https://doi.org/10.32614/CRAN.package.terra                                                                                                                             |
+|Horn1981              |Horn, B.K.P. (1981). Hill shading and the reflectance map. Proceedings of the IEEE, 69(1), 14-47. https://doi.org/10.1109/proc.1981.11918                                                                                                                                                                                                              |
+|Imhof1982             |Imhof, Eduard (1982). Cartographic Relief Presentation. De Gruyter. https://doi.org/10.1515/9783110844016                                                                                                                                                                                                                                              |
+|Keeley2016            |Keeley, Annika T. H., Beier, Paul & Gagnon, Jeffrey W. (2016). Estimating landscape resistance from habitat suitability: effects of data source and nonlinearities. Landscape Ecology, 31(9), 2151-2162. https://doi.org/10.1007/s10980-016-0387-5                                                                                                     |
+|Kling2019             |Kling, Matthew M., Mishler, Brent D., Thornhill, Andrew H., Baldwin, Bruce G. & Ackerly, David D. (2019). Facets of phylodiversity: evolutionary diversification, divergence and survival as conservation targets. Philosophical Transactions of the Royal Society B: Biological Sciences, 374(1763), 20170397. https://doi.org/10.1098/rstb.2017.0397 |
+|Kling2025phylospatial |Kling, Matthew M. (2025). phylospatial: An R package for spatial phylogenetic analysis with quantitative community data. Methods in Ecology and Evolution, 16(6), 1075-1083. https://doi.org/10.1111/2041-210x.70056                                                                                                                                   |
+|Kreft2010             |Kreft, Holger & Jetz, Walter (2010). A framework for delineating biogeographical regions based on species distributions. Journal of Biogeography, 37(11), 2029-2053. https://doi.org/10.1111/j.1365-2699.2010.02375.x                                                                                                                                  |
+|Liu2025BioticVelocity |Liu, Shuyan, Han, Qiyao, Zhang, Pengzi, Zhang, Shili, Wang, Yafang & Jin, Long (2025). Biotic Velocity Identifies Potential Climate Refugia Beyond Climate Velocity Estimates. Global Ecology and Biogeography, 34(11), e70157. https://doi.org/10.1111/geb.70157                                                                                      |
+|Loarie2009            |Loarie, Scott R., Duffy, Philip B., Hamilton, Healy, Asner, Gregory P., Field, Christopher B. & Ackerly, David D. (2009). The velocity of climate change. Nature, 462(7276), 1052-1055. https://doi.org/10.1038/nature08649                                                                                                                            |
+|McRae2008             |McRae, Brad H., Dickson, Brett G., Keitt, Timothy H. & Shah, Viral B. (2008). Using circuit theory to model connectivity in ecology, evolution, and conservation. Ecology, 89(10), 2712-2724. https://doi.org/10.1890/07-1861.1                                                                                                                        |
+|Mishler2014           |Mishler, Brent D., Knerr, Nunzio, González-Orozco, Carlos E., Thornhill, Andrew H., Laffan, Shawn W. & Miller, Joseph T. (2014). Phylogenetic measures of biodiversity and neo- and paleo-endemism in Australian Acacia. Nature Communications, 5(1), 4473. https://doi.org/10.1038/ncomms5473                                                         |
+|Moilanen2005          |Moilanen, Atte, Franco, Aldina M. A., Early, Regan I., Fox, Richard, Wintle, Brendan & Thomas, Chris D. (2005). Prioritizing multiple-use landscapes for conservation: methods for large multi-species planning problems. Proceedings of the Royal Society B: Biological Sciences, 272(1575), 1885-1891. https://doi.org/10.1098/rspb.2005.3164        |
+|Moilanen2007          |Moilanen, Atte (2007). Landscape Zonation, benefit functions and target-based planning: Unifying reserve selection strategies. Biological Conservation, 134(4), 571–579. https://doi.org/10.1016/j.biocon.2006.09.008                                                                                                                                  |
+|Nitta2023             |Nitta, Joel H., Laffan, Shawn W., Mishler, Brent D. & Iwasaki, Wataru (2023). canaper: Categorical analysis of neo- and paleo-endemism in R. Ecography, 2023(9), e06638. https://doi.org/10.1111/ecog.06638                                                                                                                                            |
+|Okabe2008             |Okabe, Masataka & Ito, Kei (2008). Color Universal Design (CUD): How to make figures and presentations that are friendly to colorblind people. J*FLY. https://jfly.uni-koeln.de/color/                                                                                                                                                                 |
+|Ord1995               |Ord, J. K. & Getis, Arthur (1995). Local Spatial Autocorrelation Statistics: Distributional Issues and an Application. Geographical Analysis, 27(4), 286-306. https://doi.org/10.1111/j.1538-4632.1995.tb00912.x                                                                                                                                       |
+|Parry2024             |Parry, Josiah & Locke, Dexter (2024). sfdep: Spatial Dependence for Simple Features. R package version 0.2.5. https://doi.org/10.32614/CRAN.package.sfdep                                                                                                                                                                                              |
+|Pebesma2018           |Pebesma, Edzer (2018). Simple Features for R: Standardized Support for Spatial Vector Data. The R Journal, 10(1), 439–446. https://doi.org/10.32614/rj-2018-009                                                                                                                                                                                        |
+|Rosauer2009           |Rosauer, Dan, Laffan, Shawn W., Crisp, Michael D., Donnellan, Stephen C. & Cook, Lyn G. (2009). Phylogenetic endemism: a new approach for identifying geographical concentrations of evolutionary history. Molecular Ecology, 18(19), 4061-4072. https://doi.org/10.1111/j.1365-294x.2009.04311.x                                                      |
+|Strona2014            |Strona, Giovanni, Nappo, Domenico, Boccacci, Francesco, Fattorini, Simone & San-Miguel-Ayanz, Jesus (2014). A fast and unbiased procedure to randomize ecological binary matrices with fixed row and column totals. Nature Communications, 5(1), 4114. https://doi.org/10.1038/ncomms5114                                                              |
+|Wickham2016           |Wickham, Hadley (2016). ggplot2: Elegant Graphics for Data Analysis. Springer International Publishing. https://doi.org/10.1007/978-3-319-24277-4                                                                                                                                                                                                      |
+|R_esmverse            |Kougioumoutzis, K. (2026). esmverse: Attach and Inspect the ESM-Verse Ecological Modelling Suite. R package version 2.4.0. https://github.com/kkougiou/esmverse                                                                                                                                                                                        |
+|R_fastbiodiv          |Kougioumoutzis, K. (2026). fastbiodiv: Fast Spatial Macroecology, Phylogenetics, and Bioregionalization. R package version 2.3.1. https://github.com/kkougiou/fastbiodiv                                                                                                                                                                               |
+|R_fastcons            |Kougioumoutzis, K. (2026). fastcons: Fast Landscape Connectivity, Climate Velocity, IUCN and EDGE2. R package version 1.3.1. https://github.com/kkougiou/fastcons                                                                                                                                                                                      |
+|R_fastrelief          |Kougioumoutzis, K. (2026). fastrelief: Fast Topographic Relief and Biodiversity Mapping. R package version 2.2.1. https://github.com/kkougiou/fastrelief                                                                                                                                                                                               | 
+
+## References
+
+- Anantharaman, R., Hall, K. R., Shah, V. B., & Edelman, A. S. (2020). Circuitscape in Julia: High Performance Connectivity Modelling to Support Conservation Decisions. *JuliaCon Proceedings*, 1(1), 58. https://doi.org/10.21105/jcon.00058
+- Benjamini, Y., & Hochberg, Y. (1995). Controlling the false discovery rate: a practical and powerful approach to multiple testing. *Journal of the Royal Statistical Society Series B: Statistical Methodology*, 57(1), 289-300. https://doi.org/10.1111/j.2517-6161.1995.tb02031.x
+- D'Amen, M., Dubuis, A., Fernandes, R. F., Pottier, J., Pellissier, L., & Guisan, A. (2015). Using species richness and functional traits predictions to constrain assemblage predictions from stacked species distribution models. *Journal of Biogeography*, 42(7), 1255-1266. https://doi.org/10.1111/jbi.12485
+- Dobrowski, S. Z., & Parks, S. A. (2016). Climate change velocity underestimates climate change exposure in mountainous regions. *Nature Communications*, 7(1), 12349. https://doi.org/10.1038/ncomms12349
+- Gotelli, N. J. (2000). Null model analysis of species co-occurrence patterns. *Ecology*, 81(9), 2606-2621. https://doi.org/10.1890/0012-9658%282000%29081%5B2606:nmaosc%5D2.0.co;2
+- Guisan, A., & Rahbek, C. (2011). SESAM - a new framework integrating macroecological and species distribution models for predicting spatio-temporal patterns of species assemblages. *Journal of Biogeography*, 38(8), 1433-1444. https://doi.org/10.1111/j.1365-2699.2011.02550.x
+- Gumbs, R., Gray, C. L., Böhm, M., Burfield, I. J., Couchman, O. R., Faith, D. P., Forest, F., Hoffmann, M., Isaac, N. J. B., Jetz, W., Mace, G. M., Mooers, A. O., Safi, K., Scott, O., Steel, M., Tucker, C. M., Pearse, W. D., Owen, N. R., & Rosindell, J. (2023). The EDGE2 protocol: Advancing the prioritisation of Evolutionarily Distinct and Globally Endangered species for practical conservation action. *PLOS Biology*, 21(2), e3001991. https://doi.org/10.1371/journal.pbio.3001991
+- Hanson, J. O., Schuster, R., Strimas-Mackey, M., Morrell, N., Edwards, B. P. M., Arcese, P., Bennett, J. R., & Possingham, H. P. (2025). Systematic conservation prioritization with the prioritizr R package. *Conservation Biology*, 39(1), e14376. https://doi.org/10.1111/cobi.14376
+- Heming, N. M., Mota, F. M. M., & Alves-Ferreira, G. (2024). *SESraster: Raster Randomization for Null Hypothesis Testing*. R package version 0.7.1. https://doi.org/10.32614/CRAN.package.SESraster
+- Keeley, A. T. H., Beier, P., & Gagnon, J. W. (2016). Estimating landscape resistance from habitat suitability: effects of data source and nonlinearities. *Landscape Ecology*, 31(9), 2151-2162. https://doi.org/10.1007/s10980-016-0387-5
+- Kling, M. M. (2025). phylospatial: An R package for spatial phylogenetic analysis with quantitative community data. *Methods in Ecology and Evolution*, 16(6), 1075-1083. https://doi.org/10.1111/2041-210X.70056
+- Kling, M. (2025). *nullcat: Null Models for Categorical and Continuous Community Matrices*. R package version 0.1.0. https://doi.org/10.32614/CRAN.package.nullcat
+- Kreft, H., & Jetz, W. (2010). A framework for delineating biogeographical regions based on species distributions. *Journal of Biogeography*, 37(11), 2029-2053. https://doi.org/10.1111/j.1365-2699.2010.02375.x
+- Loarie, S. R., Duffy, P. B., Hamilton, H., Asner, G. P., Field, C. B., & Ackerly, D. D. (2009). The velocity of climate change. *Nature*, 462(7276), 1052-1055. https://doi.org/10.1038/nature08649
+- McRae, B. H., Dickson, B. G., Keitt, T. H., & Shah, V. B. (2008). Using circuit theory to model connectivity in ecology, evolution, and conservation. *Ecology*, 89(10), 2712-2724. https://doi.org/10.1890/07-1861.1
+- Mishler, B. D., Knerr, N., González-Orozco, C. E., Thornhill, A. H., Laffan, S. W., & Miller, J. T. (2014). Phylogenetic measures of biodiversity and neo- and paleo-endemism in Australian *Acacia*. *Nature Communications*, 5(1), 4473. https://doi.org/10.1038/ncomms5473
+- Moilanen, A. (2007). Landscape Zonation, benefit functions and target-based planning: Unifying reserve selection strategies. *Biological Conservation*, 134(4), 571-579. https://doi.org/10.1016/j.biocon.2006.09.008
+- Moilanen, A., Franco, A. M. A., Early, R. I., Fox, R., Wintle, B., & Thomas, C. D. (2005). Prioritizing multiple-use landscapes for conservation: methods for large multi-species planning problems. *Proceedings of the Royal Society B: Biological Sciences*, 272(1575), 1885-1891. https://doi.org/10.1098/rspb.2005.3164
+- Nitta, J. H., Laffan, S. W., Mishler, B. D., & Iwasaki, W. (2023). canaper: Categorical analysis of neo- and paleo-endemism in R. *Ecography*, 2023(9), e06638. https://doi.org/10.1111/ecog.06638
+- Ord, J. K., & Getis, A. (1995). Local spatial autocorrelation statistics: distributional issues and an application. *Geographical Analysis*, 27(4), 286-306. https://doi.org/10.1111/j.1538-4632.1995.tb00912.x
+- Strona, G., Nappo, D., Boccacci, F., Fattorini, S., & San-Miguel-Ayanz, J. (2014). A fast and unbiased procedure to randomize ecological binary matrices with fixed row and column totals. *Nature Communications*, 5(1), 4114. https://doi.org/10.1038/ncomms5114

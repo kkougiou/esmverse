@@ -1,0 +1,15 @@
+bibentry(
+  bibtype = "Manual",
+  header  = "To cite esmverse in publications, please use:",
+  title   = "esmverse: Attach and Inspect the ESM-Verse Ecological Modelling Suite",
+  author  = person("Konstantinos", "Kougioumoutzis", email = "kkougiou@aua.gr",
+                   comment = c(ORCID = "0000-0002-6938-3025")),
+  year    = "2026",
+  note    = paste("R package version", meta$Version),
+  url     = "https://github.com/kkougiou/esmverse",
+  footer  = paste(
+    "Please cite the ESM-verse packages and methods used in your analysis.",
+    "The esmverse_cite() function reads result provenance and returns references for recorded methods and software.",
+    "Cite upstream packages such as terra, sf, ape, ranger and ggplot2 where they contributed to the analysis."
+  )
+)

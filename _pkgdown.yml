@@ -1,0 +1,74 @@
+url: https://kkougiou.github.io/esmverse/
+
+code:
+  width: 72
+
+template:
+  package: esmversetemplate
+  bootstrap: 5
+  light-switch: true
+  math-rendering: katex
+  opengraph:
+    image:
+      src: man/figures/logo.png
+      alt: esmverse
+
+navbar:
+  components:
+    articles:
+      text: Articles
+      menu:
+        - text: "1. Rare species to spatial nulls and ODMAP v1.0"
+          href: articles/01-case-study-rare-species-to-odmap.html
+        - text: "2. Crete flora to CANAPE, refugia, and 30x30"
+          href: articles/02-case-study-flora-canape-to-30x30.html
+        - text: "3. Interoperability, scaling, and benchmarks"
+          href: articles/03-scaling-interop-and-benchmarks.html
+
+articles:
+  - title: Get started
+    navbar: ~
+    contents:
+      - esmverse
+  - title: Cross-package Crete case studies
+    desc: End-to-end multi-package workflows on the simulated Crete Virtual Flora (EPSG:2100).
+    contents:
+      - articles/01-case-study-rare-species-to-odmap
+      - articles/02-case-study-flora-canape-to-30x30
+      - articles/03-scaling-interop-and-benchmarks
+
+reference:
+  - title: Suite Inspection & Runtime Diagnostics
+    desc: Inspect core package order, detect namespace conflicts, and check runtime, version, and OpenMP diagnostics.
+    contents:
+      - esmverse_packages
+      - esmverse_conflicts
+      - esmverse_sitrep
+  - title: Object-Driven Citations
+    desc: Generate verified BibTeX and plain-text references directly from ESM-verse result objects.
+    contents:
+      - esmverse_cite
+  - title: Crete Virtual Flora
+    desc: Load the 1 km environmental rasters, 250 m Copernicus DEM GLO-90 relief, and 11 simulated teaching datasets.
+    contents:
+      - crete_load_env
+      - crete_occurrences
+      - crete_focal_raw
+      - crete_biased_occ
+      - crete_target_group
+      - crete_tree
+      - crete_trees
+      - crete_traits
+      - crete_iucn
+      - crete_reserves
+      - crete_boundary
+      - crete_community_probs
+
+home:
+  links:
+    - text: R-universe
+      href: https://kkougiou.r-universe.dev
+    - text: GitHub releases and Zenodo archive links
+      href: https://github.com/kkougiou/esmverse/releases
+    - text: Suite benchmarks and interoperability
+      href: articles/03-scaling-interop-and-benchmarks.html

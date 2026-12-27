@@ -1,0 +1,28 @@
+{
+  "@context": "https://w3id.org/codemeta/3.0",
+  "@type": "SoftwareSourceCode",
+  "name": "esmverse",
+  "description": "Lightweight umbrella meta-package for the ESM-verse ecological modelling, null-model, macroecology, and conservation planning suite. Attaches the six core packages ('bivrfexact', 'fastnulls', 'fastrelief', 'fastesm', 'fastbiodiv', and 'fastcons') in DAG dependency order, reports installed core packages and versions, detects namespace masking conflicts across attached packages, summarizes runtime, OpenMP, and thread-cap diagnostics, and generates object-driven citations.",
+  "softwareVersion": "2.4.0",
+  "license": "https://spdx.org/licenses/GPL-3.0-only",
+  "codeRepository": "https://github.com/kkougiou/esmverse",
+  "url": "https://kkougiou.github.io/esmverse",
+  "issueTracker": "https://github.com/kkougiou/esmverse/issues",
+  "programmingLanguage": [
+    "R"
+  ],
+  "author": [
+    {
+      "@type": "Person",
+      "@id": "https://orcid.org/0000-0002-6938-3025",
+      "givenName": "Konstantinos",
+      "familyName": "Kougioumoutzis",
+      "email": "kkougiou@aua.gr"
+    }
+  ],
+  "keywords": [
+    "ecological modelling",
+    "spatial ecology",
+    "package ecosystem"
+  ]
+}

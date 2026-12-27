@@ -1,0 +1,10 @@
+docs/
+vignettes/.quarto/
+vignettes/.gitignore
+Meta/
+*.tar.gz
+*.Rcheck/
+.Rproj.user
+.Rhistory
+.RData
+.Ruserdata

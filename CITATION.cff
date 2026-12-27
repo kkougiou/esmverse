@@ -1,0 +1,22 @@
+cff-version: 1.2.0
+message: "If you use this software in your research, please cite it as below."
+title: "esmverse: Attach and Inspect the ESM-Verse Ecological Modelling Suite"
+version: 2.4.0
+license: GPL-3.0-only
+repository-code: "https://github.com/kkougiou/esmverse"
+url: "https://kkougiou.github.io/esmverse"
+authors:
+  - family-names: Kougioumoutzis
+    given-names: Konstantinos
+    email: kkougiou@aua.gr
+    orcid: https://orcid.org/0000-0002-6938-3025
+keywords:
+  - Ensemble of Small Models
+  - Species Distribution Modelling
+  - Macroecology
+  - Conservation Prioritisation
+  - Topographic Relief
+  - Meta-package
+  - R package
+
+date-released: 2026-12-27

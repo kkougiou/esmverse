@@ -1,0 +1,342 @@
+---
+title: "Get started with esmverse"
+output: rmarkdown::html_vignette
+vignette: >
+  %\VignetteIndexEntry{Get started with esmverse}
+  %\VignetteEngine{knitr::rmarkdown}
+  %\VignetteEncoding{UTF-8}
+---
+
+```{r setup, include = FALSE}
+knitr::opts_chunk$set(
+  collapse = TRUE,
+  comment = "#>",
+  message = FALSE,
+  warning = FALSE,
+  fig.align = "center",
+  dpi = 320
+)
+local({
+  default_source <- knitr::knit_hooks$get("source")
+  knitr::knit_hooks$set(source = function(x, options) {
+    out <- default_source(x, options)
+    if (isTRUE(options$fold)) {
+      lbl <- if (is.character(options$fold_label) &&
+                 nzchar(options$fold_label)) {
+        options$fold_label
+      } else {
+        "Show plotting code"
+      }
+      paste0(
+        "\n<details class=\"code-fold\"><summary>", lbl, "</summary>\n\n",
+        out,
+        "\n\n</details>\n"
+      )
+    } else {
+      out
+    }
+  })
+})
+```
+
+## How the seven ESM-verse packages fit together
+
+Biogeographical studies typically move through six connected analytical stages: fitting rare-species distribution models, testing them against realistic spatial and community null models, mapping phylogenetic endemism and turnover, quantifying climate velocity, connectivity, and conservation priorities, and rendering clear topographic relief maps. Instead of packing every algorithm into a single monolithic package, **ESM-verse** organises those stages into six focused, compiled C++17 / OpenMP packages coordinated by the lightweight `esmverse` hub:
+
+- **Modelling and null inference:** [bivrfexact](https://kkougiou.github.io/bivrfexact/) (exact compiled bivariate Random Forests, closed-form Shapley, and ALE), [fastesm](https://kkougiou.github.io/fastesm/) (end-to-end Ensembles of Small Models, novelty diagnostics, dispersal, and ODMAP v1.0), and [fastnulls](https://kkougiou.github.io/fastnulls/) (spatial, environmental, and community null models).
+- **Macroecology, conservation, and cartography:** [fastbiodiv](https://kkougiou.github.io/fastbiodiv/) (64-bit range cubes, alpha/beta/zeta diversity, CANAPE, bioregions, and `Gi*` hotspots), [fastcons](https://kkougiou.github.io/fastcons/) (climate velocity, functional refugia, circuits, IUCN screening, `EDGE2`, and spatial prioritisation), and [fastrelief](https://kkougiou.github.io/fastrelief/) (convenience Imhof topographic relief maps and white-canvas diagnostic plots).
+
+## 1. Attach the suite and inspect `esmverse_sitrep()`
+
+Calling `library(esmverse)` attaches all six core packages in dependency order. Running `esmverse_packages(include_self = TRUE)`, `esmverse_conflicts()`, and `esmverse_sitrep()` at the top of an interactive session verifies that every installed package meets its minimum compatible version, reports OpenMP availability and effective thread caps, and confirms that no attached function silently masks another.
+
+```{r step-1-sitrep}
+library(esmverse)
+
+pkgs <- esmverse_packages(include_self = TRUE)
+conflicts <- esmverse_conflicts()
+sitrep <- esmverse_sitrep()
+sitrep
+```
+
+```{r step-1-tbl, echo = FALSE}
+knitr::kable(
+  sitrep$packages,
+  row.names = FALSE,
+  caption = "Core package version, attachment, OpenMP, and compatibility status reported by esmverse_sitrep()."
+)
+knitr::kable(
+  data.frame(
+    `Slot / Call` = c(
+      "`sitrep$esmverse_version`",
+      "`sitrep$r_version_string`",
+      "`sitrep$packages`",
+      "`sitrep$threads`",
+      "`sitrep$conflicts`"
+    ),
+    `Type & size` = c(
+      sprintf("character (%s)", sitrep$esmverse_version),
+      "character (1)",
+      sprintf("data.frame (%d x %d)", nrow(sitrep$packages), ncol(sitrep$packages)),
+      sprintf("list (%d fields)", length(sitrep$threads)),
+      sprintf("esmverse_conflicts (length %d)", length(conflicts))
+    ),
+    Description = c(
+      "Installed version of the umbrella esmverse meta-package.",
+      "Active R interpreter version string.",
+      "Per-package version, OpenMP availability, and minimum-version check.",
+      "Logical/physical cores, OMP_NUM_THREADS, CRAN cap, and safe thread count.",
+      "Active namespace masking conflicts across attached packages (0 when clean)."
+    ),
+    check.names = FALSE
+  ),
+  row.names = FALSE,
+  caption = "Structure of the esmverse_sitrep() diagnostic object."
+)
+```
+
+## 2. Load the Crete Virtual Flora with `crete_load_env()`
+
+**Crete elevation data**
+
+produced using Copernicus WorldDEM™-90 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved.
+
+The organisations in charge of the Copernicus programme by law or by delegation do not incur any liability for any use of the Copernicus WorldDEM™-90.
+
+GPL-3 covers the package code. The Copernicus licence governs the elevation data and their derivatives. If you grant others the right to distribute the original or modified data or communicate them to the public, you must bind them to Article 6(a)–(d), including the applicable source and liability notices and the prohibition on implying official endorsement.
+
+Every package in the suite shares one aligned teaching landscape: the **Crete Virtual Flora** (`EPSG:2100`, Greek Grid in metres). All biological occurrences (`Creta_*`), community suitability matrices, phylogenies, functional traits, preliminary IUCN labels, climate projections, and reserve polygons are **simulated teaching datasets**; the 250 m elevation raster (`inst/extdata/crete_relief.tif`) is derived from Copernicus WorldDEM™-90.
+
+One call to `crete_load_env(include_relief = TRUE)` loads the 8-predictor 1 km current baseline (`$current`), four 8-predictor future climate scenarios (`$scenarios`), and the 250 m relief surface (`$relief`):
+
+```{r step-2-crete}
+library(terra)
+
+env <- crete_load_env(include_relief = TRUE)
+data("crete_community_probs", "crete_tree", "crete_boundary",
+     "crete_reserves", package = "esmverse")
+
+names(env$current)
+names(env$scenarios)
+terra::res(env$relief)
+```
+
+```{r step-2-datasets-tbl, echo = FALSE}
+knitr::kable(
+  data.frame(
+    `Dataset / Loader` = c(
+      "`crete_load_env()`",
+      "`crete_occurrences`",
+      "`crete_focal_raw` & `crete_biased_occ`",
+      "`crete_target_group`",
+      "`crete_community_probs`",
+      "`crete_tree` & `crete_trees`",
+      "`crete_traits` & `crete_iucn`",
+      "`crete_reserves` & `crete_boundary`"
+    ),
+    `Format & scale` = c(
+      "list (`$current`, `$scenarios`, `$relief`)",
+      "tibble (366 records, 12 taxa)",
+      "tibbles (58 raw; 44 road-biased)",
+      "tibble (450 survey points)",
+      "list (8,983 land cells x 12 taxa)",
+      "`phylo` & 10-tree `multiPhylo`",
+      "tibbles (12 taxa x 3 traits; Red List)",
+      "`sf` polygons (EPSG:2100)"
+    ),
+    Description = c(
+      "Aligned 1 km predictors (4 climate + 4 static), 4 future scenarios, and 250 m DEM.",
+      "Clean simulated coordinates across alpine, western gorge, and mid-elevation clades.",
+      "Raw records with duplicates/offshore points and road-biased records of Creta_orophila.",
+      "Multi-species target-group survey locations sharing road accessibility bias.",
+      "Baseline and SSP585 suitability matrices for instant macroecological examples.",
+      "Ultrametric consensus tree and 10 posterior trees for CANAPE and EDGE2.",
+      "Simulated leaf/seed/height traits and preliminary threat categories.",
+      "Five synthetic protected areas and the simplified Crete coastline."
+    ),
+    check.names = FALSE
+  ),
+  row.names = FALSE,
+  caption = "Bundled Crete Virtual Flora datasets shipped inside esmverse."
+)
+```
+
+We can pack the 12-species baseline probabilities into a 64-bit range cube (`biodiv_as_cube()`), compute taxonomic and phylogenetic alpha diversity (`biodiv_alpha()`; Faith, 1992; Crisp et al., 2001; Rosauer et al., 2009), run a fixed-fixed Curveball co-occurrence null test (`null_cooccurrence()`; Stone & Roberts, 1990; Gotelli, 2000; Strona et al., 2014), and map baseline species richness directly over 250 m SwissTopo/Imhof Crete relief (`biodiv_relief()` + `biodiv_map_continuous()`; Horn, 1981; Imhof, 1982):
+
+```{r step-2-pipeline}
+tmpl <- env$current[[1L]]
+cur_prob <- do.call(c, lapply(
+  seq_len(ncol(crete_community_probs$present)),
+  function(j) {
+    r <- rast(tmpl)
+    vals <- rep(NA_real_, ncell(r))
+    vals[crete_community_probs$cells] <-
+      crete_community_probs$present[, j]
+    values(r) <- vals
+    names(r) <- colnames(crete_community_probs$present)[j]
+    r
+  }
+))
+
+cube_cur <- biodiv_as_cube(
+  cur_prob >= 0.45,
+  valid_cells = crete_community_probs$cells,
+  binary_policy = "strict_binary"
+)
+alpha_res <- biodiv_alpha(
+  cube_cur, tree = crete_tree, as_raster = TRUE, n_threads = 1L
+)
+
+bin_sub <- (crete_community_probs$present[1:120, ] >= 0.45) * 1L
+cooc_res <- null_cooccurrence(
+  bin_sub, method = "sim9", n_rep = 39L, seed = 42L, n_threads = 1L
+)
+
+rel_crete <- biodiv_relief(
+  env$relief, relief_style = "hypso_swiss", sea_style = "coastal",
+  z_factor = 3.2, shade_k = c(0.24, 0.92),
+  local_relief_radius_m = 3000, n_threads = 1L
+)
+mp_sr <- biodiv_map_continuous(
+  alpha_res$raster[["SR"]],
+  relief = rel_crete, boundary = crete_boundary,
+  palette = rev(biodiv_palette("spectral_diverging", 100L)),
+  limits = c(0, 6), breaks = c(0, 2, 4, 6),
+  overlay_alpha = 0.66,
+  legend_title = "Virtual flora local species richness (0 to 6 taxa)",
+  scalebar = TRUE, north_arrow = TRUE, furniture_loc = "bl",
+  font_family = "Palatino Linotype", n_threads = 1L
+)
+```
+
+```{r step-2-map, fold = TRUE, fold_label = "Show Crete richness map display code", fig.width = 7.8, fig.height = 4.1, fig.cap = "Baseline local species richness across the 12 simulated taxa of the Crete Virtual Flora draped over 250 m SwissTopo/Imhof relief (EPSG:2100) with an exact frame-locked colour bar.", fig.alt = "Swiss-style Imhof 250 m relief map of Crete showing simulated local species richness from 0 to 6 across the 12-species virtual flora, peaking on Lefka Ori, Mt. Psiloritis, and Mt. Dikti, with a full-width bottom colour bar."}
+mp_sr$plot
+```
+
+## 3. Generate live formatted citations with `esmverse_cite()`
+
+`esmverse_cite()` uses method metadata or recognised classes. Binary alpha diversity adds the Faith and Rosauer references only when the calculation uses a tree. Plain numeric vectors, untagged rasters and some plotting outputs are `manual_only`. Cite their methods and any external software separately. Here we pass `alpha_res`, `cooc_res` and `mp_sr` to the citation function.
+
+```{r step-3-cite}
+refs_text <- esmverse_cite(
+  alpha_res, cooc_res, mp_sr, format = "text"
+)
+refs_bib <- esmverse_cite(
+  alpha_res, cooc_res, mp_sr, format = "bibtex"
+)
+refs_text$keys
+refs_text$extensions
+refs_text
+```
+
+### Live plain-text bibliography returned by `esmverse_cite(..., format = "text")`
+
+Printing `refs_text` in the R console (above) and inspecting `refs_text$text` (table below) shows every formatted reference assembled directly from the three result objects (`r length(refs_text$method_keys)` primary methodological papers plus `r length(refs_text$packages)` software entries):
+
+```{r step-3-text-tbl, echo = FALSE}
+knitr::kable(
+  data.frame(
+    Key = refs_text$keys,
+    `Formatted reference` = unname(refs_text$text),
+    check.names = FALSE,
+    stringsAsFactors = FALSE
+  ),
+  row.names = FALSE,
+  caption = "Complete formatted references emitted live by esmverse_cite(alpha_res, cooc_res, mp_sr, format = 'text')."
+)
+```
+
+### Live BibTeX records returned by `esmverse_cite(..., format = "bibtex")`
+
+Requesting `format = "bibtex"` populates `refs_bib$bibtex` with ready-to-save BibTeX records (`writeLines(refs_bib$bibtex, "methods.bib")`). Below are four live BibTeX entries emitted directly from `refs_bib$bibtex`:
+
+```{r step-3-bib-show, echo = FALSE, results = "asis"}
+show_keys <- intersect(
+  c("Faith1992", "Strona2014", "Imhof1982", "R_fastbiodiv"),
+  names(refs_bib$bibtex)
+)
+if (length(show_keys) == 0L) show_keys <- head(names(refs_bib$bibtex), 4L)
+wrap_bib <- vapply(unname(refs_bib$bibtex[show_keys]), function(entry) {
+  lns <- strsplit(entry, "\n", fixed = TRUE)[[1L]]
+  paste(unlist(lapply(lns, function(ln) {
+    if (nchar(ln) <= 72L) ln else strwrap(ln, width = 70L, exdent = 4L)
+  })), collapse = "\n")
+}, character(1L))
+cat("```bibtex\n")
+cat(paste(wrap_bib, collapse = "\n\n"))
+cat("\n```\n")
+```
+
+```{r step-3-slots, echo = FALSE}
+knitr::kable(
+  data.frame(
+    `Slot / Call` = c(
+      "`refs_bib$keys`",
+      "`refs_bib$method_keys`",
+      "`refs_bib$packages`",
+      "`refs_bib$methods_detected`",
+      "`refs_bib$extensions`",
+      "`refs_bib$text`",
+      "`refs_bib$bibtex`"
+    ),
+    `Type & size` = c(
+      sprintf("character (%d)", length(refs_bib$keys)),
+      sprintf("character (%d)", length(refs_bib$method_keys)),
+      sprintf("character (%d)", length(refs_bib$packages)),
+      sprintf("character (%d)", length(refs_bib$methods_detected)),
+      sprintf("character (%d)", length(refs_bib$extensions)),
+      sprintf("named character (%d)", length(refs_bib$text)),
+      sprintf("named character (%d)", length(refs_bib$bibtex))
+    ),
+    Description = c(
+      "All citation keys detected (primary methodological papers plus software).",
+      "Subset of citation keys corresponding to primary methodological papers.",
+      "ESM-verse component packages detected across supplied objects.",
+      "Canonical function identifiers recorded in object metadata.",
+      "Method notes shown in print and text exports. Save separately from a BibTeX file.",
+      "Formatted plain-text references ready for manuscript tables or text.",
+      "Complete BibTeX records ready for writeLines(..., 'methods.bib')."
+    ),
+    check.names = FALSE
+  ),
+  row.names = FALSE,
+  caption = "Slots of the esmverse_citations object returned by esmverse_cite()."
+)
+```
+
+## 4. Choose your next workflow guide
+
+Use the router below to jump either to a focused single-package site or to one of the three end-to-end cross-package Case Studies hosted on the `esmverse` hub:
+
+```{r step-4-router, echo = FALSE}
+knitr::kable(
+  data.frame(
+    `Analytical goal` = c(
+      "Single rare species: cleaning, M, 13 PA methods, CV, ESMs, spatial nulls & ODMAP v1.0",
+      "Multi-species flora: range cubes, CANAPE, bioregions, Gi*, refugia, circuits, EDGE2 & 30x30",
+      "Drop-in acceleration of ranger/randomForest/flexsdm/biomod2/ecospat & suite benchmarks",
+      "Deep-dive single-package tutorials & function references"
+    ),
+    `Where to go next` = c(
+      "[Case Study 1: Rare species to spatial nulls and ODMAP v1.0](https://kkougiou.github.io/esmverse/articles/01-case-study-rare-species-to-odmap.html)",
+      "[Case Study 2: Crete flora to CANAPE, refugia, and 30x30](https://kkougiou.github.io/esmverse/articles/02-case-study-flora-canape-to-30x30.html)",
+      "[Case Study 3: Interoperability, scaling, and benchmarks](https://kkougiou.github.io/esmverse/articles/03-scaling-interop-and-benchmarks.html)",
+      "[bivrfexact](https://kkougiou.github.io/bivrfexact/) · [fastnulls](https://kkougiou.github.io/fastnulls/) · [fastrelief](https://kkougiou.github.io/fastrelief/) · [fastesm](https://kkougiou.github.io/fastesm/) · [fastbiodiv](https://kkougiou.github.io/fastbiodiv/) · [fastcons](https://kkougiou.github.io/fastcons/)"
+    ),
+    check.names = FALSE
+  ),
+  row.names = FALSE,
+  caption = "Workflow router across the ESM-verse documentation suite."
+)
+```
+
+## References
+
+- Crisp, M. D., Laffan, S., Linder, H. P., & Monro, A. (2001). Endemism in the Australian flora. *Journal of Biogeography*, 28(2), 183-198. https://doi.org/10.1046/j.1365-2699.2001.00524.x
+- Faith, D. P. (1992). Conservation evaluation and phylogenetic diversity. *Biological Conservation*, 61(1), 1-10. https://doi.org/10.1016/0006-3207(92)91201-3
+- Gotelli, N. J. (2000). Null model analysis of species co-occurrence patterns. *Ecology*, 81(9), 2606-2621. https://doi.org/10.1890/0012-9658%282000%29081%5B2606:nmaosc%5D2.0.co;2
+- Horn, B. K. P. (1981). Hill shading and the reflectance map. *Proceedings of the IEEE*, 69(1), 14-47. https://doi.org/10.1109/PROC.1981.11918
+- Imhof, E. (1982). *Cartographic Relief Presentation*. Walter de Gruyter. https://doi.org/10.1515/9783110844016
+- Rosauer, D., Laffan, S. W., Crisp, M. D., Donnellan, S. C., & Cook, L. G. (2009). Phylogenetic endemism: a new approach for identifying geographical concentrations of evolutionary history. *Molecular Ecology*, 18(19), 4061-4072. https://doi.org/10.1111/j.1365-294X.2009.04311.x
+- Stone, L., & Roberts, A. (1990). The checkerboard score and species distributions. *Oecologia*, 85(1), 74-79. https://doi.org/10.1007/BF00317345
+- Strona, G., Nappo, D., Boccacci, F., Fattorini, S., & San-Miguel-Ayanz, J. (2014). A fast and unbiased procedure to randomize ecological binary matrices with fixed row and column totals. *Nature Communications*, 5(1), 4114. https://doi.org/10.1038/ncomms5114
